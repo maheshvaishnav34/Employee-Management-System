@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -65,6 +66,7 @@ let cachedTasksEmployees = null;
 
 const Tasks = () => {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tasks, setTasks] = useState(() => {
     if (cachedTasksList) return cachedTasksList;
     try {
@@ -197,6 +199,19 @@ const Tasks = () => {
     fetchTasks();
     fetchMetaLists();
   }, []);
+
+  // Auto-open Task Detail modal when navigated with ?taskId=<id> (e.g. from Notifications)
+  useEffect(() => {
+    const taskIdParam = searchParams.get('taskId');
+    if (taskIdParam && tasks.length > 0) {
+      const target = tasks.find((t) => t._id === taskIdParam);
+      if (target) {
+        openDetailModal(target);
+        searchParams.delete('taskId');
+        setSearchParams(searchParams, { replace: true });
+      }
+    }
+  }, [searchParams, tasks]);
 
   useEffect(() => {
     setCurrentPage(1);

@@ -12,26 +12,37 @@ const BASE_URL = import.meta.env.VITE_API_URL || '/api';
  * @param {object} user  - Current user from AuthContext
  * @returns {{ data, connected, lastUpdated, newAlert, clearNewAlert, refresh, connectionStatus }}
  */
+const INITIAL_NOTIF_DATA = {
+  scope: 'employee',
+  pendingLeaves: 0,
+  pendingLeaveList: [],
+  newLeaveRequests: [],
+  pendingCorrections: 0,
+  pendingCorrectionList: [],
+  blockedTasks: 0,
+  blockedTaskList: [],
+  reviewTasks: 0,
+  reviewTaskList: [],
+  myTaskAlerts: [],
+  attendanceRate: 0,
+  todayPresent: 0,
+  todayAbsent: 0,
+  totalEmployees: 0,
+  activeEmployees: 0,
+  upcomingBirthdays: [],
+  workAnniversaries: [],
+  timestamp: null,
+};
+
 const useRealtimeNotifications = (user) => {
-  const [data, setData] = useState({
-    pendingLeaves: 0,
-    newLeaveRequests: [],
-    attendanceRate: 0,
-    todayPresent: 0,
-    todayAbsent: 0,
-    totalEmployees: 0,
-    activeEmployees: 0,
-    upcomingBirthdays: [],
-    workAnniversaries: [],
-    timestamp: null,
-  });
+  const [data, setData] = useState(INITIAL_NOTIF_DATA);
 
   const [connected, setConnected] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState('connecting'); // 'connecting' | 'live' | 'polling' | 'error'
   const [lastUpdated, setLastUpdated] = useState(null);
   const [newAlert, setNewAlert] = useState(false);
 
-  const prevPendingLeaves = useRef(0);
+  const prevActionCount = useRef(0);
   const esRef = useRef(null);   // EventSource reference
   const pollRef = useRef(null); // polling interval fallback
   const retryRef = useRef(null);
@@ -43,14 +54,17 @@ const useRealtimeNotifications = (user) => {
     setData(incoming);
     setLastUpdated(Date.now());
 
-    // Trigger new-alert if pending leaves count increased
-    if (
-      prevPendingLeaves.current !== 0 &&
-      incoming.pendingLeaves > prevPendingLeaves.current
-    ) {
+    const totalActionable =
+      (incoming.pendingLeaves || 0) +
+      (incoming.pendingCorrections || 0) +
+      (incoming.blockedTasks || 0) +
+      (incoming.reviewTasks || 0) +
+      (incoming.myTaskAlerts?.length || 0);
+
+    if (prevActionCount.current !== 0 && totalActionable > prevActionCount.current) {
       setNewAlert(true);
     }
-    prevPendingLeaves.current = incoming.pendingLeaves;
+    prevActionCount.current = totalActionable;
   }, []);
 
   /* ── REST fetch (used as initial load + polling fallback) ─── */
@@ -148,25 +162,27 @@ const useRealtimeNotifications = (user) => {
     };
   }, [isAuthorized, applyData, fetchRest]);
 
-  /* ── Mount / unmount ────────────────────────────────────────── */
+  /* ── Mount / unmount & strict reset when authenticated user changes ── */
   useEffect(() => {
-    if (!user || !isAuthorized) return;
+    setData(INITIAL_NOTIF_DATA);
+    setNewAlert(false);
+    setLastUpdated(null);
+    prevActionCount.current = 0;
 
-    // Initial REST fetch so data appears instantly
+    if (!user || !isAuthorized) return undefined;
+
+    // Initial REST fetch so scoped data appears cleanly
     fetchRest();
 
-    // Start SSE
+    // Start per-user SSE stream
     connectSSE();
 
     return () => {
-      // Cleanup SSE
       if (esRef.current) { esRef.current.close(); esRef.current = null; }
-      // Cleanup polling fallback
       if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
-      // Cleanup retry timer
       if (retryRef.current) { clearTimeout(retryRef.current); retryRef.current = null; }
     };
-  }, [user, isAuthorized]); // only re-run when user changes
+  }, [user?._id, user?.role, isAuthorized]);
 
   /* ── Manual refresh ─────────────────────────────────────────── */
   const refresh = useCallback(async () => {

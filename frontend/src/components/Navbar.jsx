@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { api } from '../utils/api';
 import {
   Sun, Moon, Menu, Bell, Gift, Cake, CheckSquare,
   Megaphone, TrendingUp, Users, Clock, AlertCircle,
   RefreshCw, Zap, ChevronRight, ShieldCheck, Wifi, WifiOff,
-  UserCheck
+  UserCheck, ShieldAlert, Send, X, Check, ExternalLink,
 } from 'lucide-react';
 import useRealtimeNotifications from '../hooks/useRealtimeNotifications';
 
@@ -170,7 +172,47 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
   const [showDropdown, setShowDropdown] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [bellShaking, setBellShaking] = useState(false);
+  const [previewItem, setPreviewItem] = useState(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewError, setPreviewError] = useState('');
   const dropdownRef = useRef(null);
+
+  const isHRPlus = ['admin', 'hr', 'manager'].includes(user?.role);
+  const isManager = user?.role === 'manager';
+
+  /* Clear preview modal and dropdown immediately if user logs out or switches accounts */
+  useEffect(() => {
+    setPreviewItem(null);
+    setShowDropdown(false);
+    setPreviewError('');
+  }, [user?._id, user?.role]);
+
+  const openPreview = (kind, item) => {
+    setPreviewError('');
+    setPreviewItem({ kind, item });
+    setShowDropdown(false);
+  };
+
+  const handleQuickAction = async (kind, id, statusOrAction) => {
+    if (previewBusy || !id) return;
+    try {
+      setPreviewBusy(true);
+      setPreviewError('');
+      if (kind === 'leave') {
+        await api.put(`/leaves/${id}`, { status: statusOrAction });
+      } else if (kind === 'correction') {
+        await api.put(`/attendance/regularize/${id}`, { status: statusOrAction });
+      } else if (kind === 'blocked_task' || kind === 'review_task') {
+        await api.post(`/tasks/${id}/action`, { action: statusOrAction });
+      }
+      await refresh();
+      setPreviewItem(null);
+    } catch (err) {
+      setPreviewError(err.message || 'Action failed');
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
 
   const currentRole = ROLE_MAP[user?.role] || { label: user?.role?.toUpperCase() || 'STAFF', color: 'var(--primary-accent)', bg: 'rgba(103,119,239,0.12)', border: 'rgba(103,119,239,0.25)' };
 
@@ -248,31 +290,73 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
   };
 
   /* badge count */
-  const totalCount = notif.pendingLeaves + notif.upcomingBirthdays.length + notif.workAnniversaries.length;
+  const totalCount = isHRPlus
+    ? (notif.pendingLeaves || 0) +
+      (notif.pendingCorrections || 0) +
+      (notif.blockedTasks || 0) +
+      (notif.reviewTasks || 0) +
+      (notif.upcomingBirthdays?.length || 0) +
+      (notif.workAnniversaries?.length || 0)
+    : (notif.myTaskAlerts?.length || 0) +
+      (notif.pendingLeaves || 0) +
+      (notif.pendingCorrections || 0) +
+      (notif.upcomingBirthdays?.length || 0) +
+      (notif.workAnniversaries?.length || 0);
 
   /* smart suggestions */
-  const suggestions = [
-    notif.pendingLeaves > 3 && {
-      id: 's1', icon: AlertCircle,
-      text: `${notif.pendingLeaves} leave requests awaiting review`,
-      color: 'var(--warning)',
-    },
-    notif.attendanceRate < 75 && notif.attendanceRate > 0 && {
-      id: 's2', icon: TrendingUp,
-      text: `Attendance at ${notif.attendanceRate}% — below threshold`,
-      color: 'var(--danger)',
-    },
-    notif.upcomingBirthdays.some(b => b.isToday) && {
-      id: 's3', icon: Cake,
-      text: 'Send birthday wishes to your team member 🎉',
-      color: 'var(--success)',
-    },
-    notif.newLeaveRequests?.length > 0 && {
-      id: 's4', icon: CheckSquare,
-      text: `${notif.newLeaveRequests.length} new leave request${notif.newLeaveRequests.length > 1 ? 's' : ''} in last 24h`,
-      color: 'var(--info)',
-    },
-  ].filter(Boolean);
+  const suggestions = isHRPlus
+    ? [
+        notif.pendingLeaves > 0 && {
+          id: 's1', icon: AlertCircle,
+          text: `${notif.pendingLeaves} leave request${notif.pendingLeaves > 1 ? 's' : ''} awaiting review`,
+          color: 'var(--warning)',
+          route: '/leaves',
+        },
+        (notif.blockedTasks > 0 || notif.reviewTasks > 0) && {
+          id: 's5', icon: ShieldAlert,
+          text: `${notif.blockedTasks} blocked · ${notif.reviewTasks} pending task review`,
+          color: 'var(--primary-accent)',
+          route: '/tasks',
+        },
+        notif.pendingCorrections > 0 && {
+          id: 's6', icon: Clock,
+          text: `${notif.pendingCorrections} attendance correction${notif.pendingCorrections > 1 ? 's' : ''} pending`,
+          color: 'var(--info)',
+          route: '/attendance',
+        },
+        notif.attendanceRate < 75 && notif.attendanceRate > 0 && {
+          id: 's2', icon: TrendingUp,
+          text: `Attendance at ${notif.attendanceRate}% — below threshold`,
+          color: 'var(--danger)',
+          route: '/attendance',
+        },
+        notif.upcomingBirthdays.some(b => b.isToday) && {
+          id: 's3', icon: Cake,
+          text: 'Send birthday wishes to your team member 🎉',
+          color: 'var(--success)',
+          route: '/employees',
+        },
+      ].filter(Boolean)
+    : [
+        notif.myTaskAlerts?.length > 0 && {
+          id: 'e1', icon: CheckSquare,
+          text: `You have ${notif.myTaskAlerts.length} active task update${notif.myTaskAlerts.length > 1 ? 's' : ''}`,
+          color: 'var(--primary-accent)',
+          route: '/tasks',
+        },
+        notif.pendingLeaves > 0 && {
+          id: 'e2', icon: Clock,
+          text: `${notif.pendingLeaves} pending leave request${notif.pendingLeaves > 1 ? 's' : ''}`,
+          color: 'var(--warning)',
+          route: '/leaves',
+        },
+        notif.pendingCorrections > 0 && {
+          id: 'e3', icon: AlertCircle,
+          text: `${notif.pendingCorrections} attendance correction request${notif.pendingCorrections > 1 ? 's' : ''}`,
+          color: 'var(--info)',
+          route: '/attendance',
+        },
+      ].filter(Boolean);
 
   return (
     <>
@@ -402,7 +486,7 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                       </span>
                       <div>
                         <div style={{ fontSize: '0.88rem', fontWeight: 700, lineHeight: 1.2 }}>
-                          Notifications & Alerts
+                          {isHRPlus ? (isManager ? 'Team Notifications' : 'Notifications & Alerts') : 'My Notifications'}
                         </div>
                         <div style={{ fontSize: '0.67rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
                           <ConnectionBadge status={connectionStatus} />
@@ -427,66 +511,155 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                   <div style={{ padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
 
                     {/* Quick Stats */}
-                    <div style={{ display: 'flex', gap: '0.5rem' }}>
-                      <StatCard
-                        label="Employees" value={notif.totalEmployees}
-                        icon={Users} color="var(--primary-accent)"
-                      />
-                      <StatCard
-                        label="Today's Attendance" value={`${notif.attendanceRate}%`}
-                        icon={UserCheck}
-                        color={notif.attendanceRate >= 75 ? 'var(--success)' : 'var(--danger)'}
-                        alert={notif.attendanceRate < 75 && notif.attendanceRate > 0}
-                      />
-                      <StatCard
-                        label="Pending Leaves" value={notif.pendingLeaves}
-                        icon={CheckSquare}
-                        color={notif.pendingLeaves > 0 ? 'var(--warning)' : 'var(--success)'}
-                        alert={notif.pendingLeaves > 3}
-                      />
-                    </div>
+                    {isHRPlus ? (
+                      <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        <StatCard
+                          label={isManager ? 'Dept Team' : 'Employees'} value={notif.totalEmployees}
+                          icon={Users} color="var(--primary-accent)"
+                        />
+                        <StatCard
+                          label={isManager ? 'Dept Attendance' : "Today's Attendance"} value={`${notif.attendanceRate}%`}
+                          icon={UserCheck}
+                          color={notif.attendanceRate >= 75 ? 'var(--success)' : 'var(--danger)'}
+                          alert={notif.attendanceRate < 75 && notif.attendanceRate > 0}
+                        />
+                        <StatCard
+                          label={isManager ? 'Dept Leaves' : 'Pending Leaves'} value={notif.pendingLeaves}
+                          icon={CheckSquare}
+                          color={notif.pendingLeaves > 0 ? 'var(--warning)' : 'var(--success)'}
+                          alert={notif.pendingLeaves > 3}
+                        />
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        <StatCard
+                          label="My Tasks" value={notif.myTaskAlerts?.length || 0}
+                          icon={CheckSquare} color="var(--primary-accent)"
+                        />
+                        <StatCard
+                          label="My Leaves" value={notif.pendingLeaves}
+                          icon={Clock} color={notif.pendingLeaves > 0 ? 'var(--warning)' : 'var(--success)'}
+                        />
+                        <StatCard
+                          label="My Corrections" value={notif.pendingCorrections || 0}
+                          icon={AlertCircle} color={notif.pendingCorrections > 0 ? 'var(--info)' : 'var(--success)'}
+                        />
+                      </div>
+                    )}
 
-                    {/* Recent new leave requests (last 24h) */}
-                    {notif.newLeaveRequests?.length > 0 && (
+                    {/* Pending Leave Requests (clickable to preview & approve/reject) */}
+                    {(notif.pendingLeaveList?.length > 0 || notif.newLeaveRequests?.length > 0) && (
                       <div>
-                        <SectionLabel icon={CheckSquare}>New Requests (24h)</SectionLabel>
+                        <SectionLabel icon={CheckSquare}>
+                          {isHRPlus ? 'Leave Requests Awaiting Review' : 'My Recent Leave Requests'}
+                        </SectionLabel>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-                          {notif.newLeaveRequests.map((lr) => (
+                          {(notif.pendingLeaveList?.length ? notif.pendingLeaveList : notif.newLeaveRequests).map((lr) => (
                             <NotifRow
                               key={lr._id}
                               icon={CheckSquare}
-                              iconColor="var(--warning)"
-                              title={`${lr.employee?.firstName} ${lr.employee?.lastName}`}
-                              subtitle={`${lr.leaveType} leave — ${lr.reason?.substring(0, 40)}${lr.reason?.length > 40 ? '…' : ''}`}
-                              tag="NEW"
-                              tagColor="var(--warning)"
-                              onClick={() => { setOpen(false); navigate('/leaves'); }}
+                              iconColor={lr.status === 'Approved' ? 'var(--success)' : lr.status === 'Rejected' ? 'var(--danger)' : 'var(--warning)'}
+                              title={`${lr.employee?.firstName || ''} ${lr.employee?.lastName || ''} · ${lr.leaveType}`.trim()}
+                              subtitle={`${lr.reason?.substring(0, 42) || 'Click to view details'}${lr.reason?.length > 42 ? '…' : ''}`}
+                              tag={lr.status?.toUpperCase() || 'PENDING'}
+                              tagColor={lr.status === 'Approved' ? 'var(--success)' : lr.status === 'Rejected' ? 'var(--danger)' : 'var(--warning)'}
+                              onClick={() => openPreview('leave', lr)}
                             />
                           ))}
                         </div>
                       </div>
                     )}
 
-                    {/* Pending leave summary */}
-                    {notif.pendingLeaves > 0 && (
+                    {/* Attendance Correction Requests */}
+                    {notif.pendingCorrectionList?.length > 0 && (
                       <div>
-                        <SectionLabel icon={AlertCircle}>Action Required</SectionLabel>
-                        <NotifRow
-                          icon={CheckSquare}
-                          iconColor="var(--warning)"
-                          title={`${notif.pendingLeaves} leave request${notif.pendingLeaves !== 1 ? 's' : ''} pending approval`}
-                          subtitle="Click to open Leave Management"
-                          tag="PENDING"
-                          tagColor="var(--warning)"
-                          onClick={() => { setOpen(false); navigate('/leaves'); }}
-                        />
+                        <SectionLabel icon={Clock}>
+                          {isHRPlus ? 'Attendance Correction Requests' : 'My Correction Requests'}
+                        </SectionLabel>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                          {notif.pendingCorrectionList.map((cr) => (
+                            <NotifRow
+                              key={cr._id}
+                              icon={Clock}
+                              iconColor={cr.status === 'Approved' ? 'var(--success)' : cr.status === 'Rejected' ? 'var(--danger)' : 'var(--info)'}
+                              title={`${cr.employee?.firstName || ''} ${cr.employee?.lastName || ''} · ${cr.requestType || 'Correction'}`.trim()}
+                              subtitle={cr.reason?.substring(0, 44) || new Date(cr.date).toLocaleDateString('en-IN')}
+                              tag={cr.status?.toUpperCase() || 'PENDING'}
+                              tagColor={cr.status === 'Approved' ? 'var(--success)' : cr.status === 'Rejected' ? 'var(--danger)' : 'var(--info)'}
+                              onClick={() => openPreview('correction', cr)}
+                            />
+                          ))}
+                        </div>
                       </div>
                     )}
 
-                    {/* Birthdays */}
-                    {notif.upcomingBirthdays.length > 0 && (
+                    {/* Blocked Tasks (Manager / HR / Admin) */}
+                    {isHRPlus && notif.blockedTaskList?.length > 0 && (
                       <div>
-                        <SectionLabel>🎂 Upcoming Birthdays</SectionLabel>
+                        <SectionLabel icon={ShieldAlert}>Blocked Tasks</SectionLabel>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                          {notif.blockedTaskList.map((t) => (
+                            <NotifRow
+                              key={t._id}
+                              icon={ShieldAlert}
+                              iconColor="var(--danger)"
+                              title={`${t.taskCode || 'TASK'} · ${t.title}`}
+                              subtitle={`${t.assignedTo?.firstName || ''} ${t.assignedTo?.lastName || ''} — ${t.blockerReason?.substring(0, 34) || 'Blocked'}`}
+                              tag="BLOCKED"
+                              tagColor="var(--danger)"
+                              onClick={() => openPreview('blocked_task', t)}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Pending Task Reviews (Manager / HR / Admin) */}
+                    {isHRPlus && notif.reviewTaskList?.length > 0 && (
+                      <div>
+                        <SectionLabel icon={Send}>Pending Task Reviews</SectionLabel>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                          {notif.reviewTaskList.map((t) => (
+                            <NotifRow
+                              key={t._id}
+                              icon={Send}
+                              iconColor="var(--primary-accent)"
+                              title={`${t.taskCode || 'TASK'} · ${t.title}`}
+                              subtitle={`${t.assignedTo?.firstName || ''} ${t.assignedTo?.lastName || ''} · ${t.progress || 0}%`}
+                              tag="REVIEW"
+                              tagColor="var(--primary-accent)"
+                              onClick={() => openPreview('review_task', t)}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Employee Task Updates */}
+                    {!isHRPlus && notif.myTaskAlerts?.length > 0 && (
+                      <div>
+                        <SectionLabel icon={CheckSquare}>My Task Updates</SectionLabel>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                          {notif.myTaskAlerts.map((t) => (
+                            <NotifRow
+                              key={t._id}
+                              icon={t.status === 'Blocked' ? ShieldAlert : CheckSquare}
+                              iconColor={t.status === 'Blocked' ? 'var(--danger)' : 'var(--primary-accent)'}
+                              title={`${t.taskCode || 'TASK'} · ${t.title}`}
+                              subtitle={t.reviewFeedback ? `Feedback: ${t.reviewFeedback.substring(0, 36)}` : `Status: ${t.status} · ${t.progress || 0}%`}
+                              tag={t.status?.toUpperCase()}
+                              tagColor={t.status === 'Blocked' ? 'var(--danger)' : 'var(--primary-accent)'}
+                              onClick={() => openPreview('my_task', t)}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Birthdays (Manager / HR / Admin scope only) */}
+                    {isHRPlus && notif.upcomingBirthdays.length > 0 && (
+                      <div>
+                        <SectionLabel>🎂 {isManager ? 'Department Birthdays' : 'Upcoming Birthdays'}</SectionLabel>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
                           {notif.upcomingBirthdays.map((emp) => (
                             <NotifRow
@@ -497,17 +670,17 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                               subtitle={emp.department?.name || emp.birthdayDate}
                               tag={emp.isToday ? '🎉 TODAY' : 'SOON'}
                               tagColor={emp.isToday ? 'var(--success)' : 'var(--info)'}
-                              onClick={() => { setOpen(false); navigate(user?.role === 'employee' ? '/dashboard' : '/employees'); }}
+                              onClick={() => { setShowDropdown(false); navigate('/employees'); }}
                             />
                           ))}
                         </div>
                       </div>
                     )}
 
-                    {/* Work Anniversaries */}
-                    {notif.workAnniversaries.length > 0 && (
+                    {/* Work Anniversaries (Manager / HR / Admin scope only) */}
+                    {isHRPlus && notif.workAnniversaries.length > 0 && (
                       <div>
-                        <SectionLabel icon={Gift}>Work Anniversaries</SectionLabel>
+                        <SectionLabel icon={Gift}>{isManager ? 'Department Anniversaries' : 'Work Anniversaries'}</SectionLabel>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
                           {notif.workAnniversaries.map((emp) => (
                             <NotifRow
@@ -518,14 +691,14 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                               subtitle={`${emp.yearsCompleted} year${emp.yearsCompleted !== 1 ? 's' : ''} at the company`}
                               tag="MILESTONE"
                               tagColor="var(--info)"
-                              onClick={() => { setOpen(false); navigate(user?.role === 'employee' ? '/dashboard' : '/employees'); }}
+                              onClick={() => { setShowDropdown(false); navigate('/employees'); }}
                             />
                           ))}
                         </div>
                       </div>
                     )}
 
-                    {/* Smart Suggestions */}
+                    {/* Smart Suggestions (clickable) */}
                     {suggestions.length > 0 && (
                       <div>
                         <SectionLabel icon={Zap}>Smart Suggestions</SectionLabel>
@@ -533,16 +706,24 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                           {suggestions.map((s) => {
                             const resolvedSColor = resolveColor(s.color);
                             return (
-                              <div key={s.id} style={{
-                                display: 'flex', alignItems: 'center', gap: '0.6rem',
-                                padding: '0.5rem 0.75rem', borderRadius: 10,
-                                background: `${resolvedSColor}0d`, border: `1px solid ${resolvedSColor}25`,
-                              }}>
+                              <div
+                                key={s.id}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => { setShowDropdown(false); navigate(s.route); }}
+                                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { setShowDropdown(false); navigate(s.route); } }}
+                                style={{
+                                  display: 'flex', alignItems: 'center', gap: '0.6rem',
+                                  padding: '0.5rem 0.75rem', borderRadius: 10,
+                                  background: `${resolvedSColor}0d`, border: `1px solid ${resolvedSColor}25`,
+                                  cursor: 'pointer',
+                                }}
+                              >
                                 <s.icon size={13} style={{ color: s.color, flexShrink: 0 }} />
                                 <span style={{ fontSize: '0.73rem', fontWeight: 500, color: s.color, flex: 1 }}>
                                   {s.text}
                                 </span>
-                                <ChevronRight size={12} style={{ color: s.color, opacity: 0.6, flexShrink: 0 }} />
+                                <ChevronRight size={12} style={{ color: s.color, opacity: 0.8, flexShrink: 0 }} />
                               </div>
                             );
                           })}
@@ -550,25 +731,34 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                       </div>
                     )}
 
-                    {/* HR Announcements */}
+                    {/* HR Announcements (clickable) */}
                     <div>
                       <SectionLabel icon={Megaphone}>HR Announcements</SectionLabel>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
                         {[
-                          { id: 1, text: 'Clock in before 09:30 AM daily', type: 'warning' },
-                          { id: 2, text: 'Submit leave requests 3 days in advance', type: 'info' },
-                          { id: 3, text: 'Monthly performance review — 3rd week', type: 'info' },
+                          { id: 1, text: 'Clock in before 09:30 AM daily', type: 'warning', route: '/attendance' },
+                          { id: 2, text: 'Submit leave requests 3 days in advance', type: 'info', route: '/leaves' },
+                          { id: 3, text: 'Monthly performance review — 3rd week', type: 'info', route: '/performance' },
                         ].map((a) => (
-                          <div key={a.id} style={{
-                            padding: '0.48rem 0.75rem', borderRadius: 9,
-                            background: a.type === 'warning' ? 'var(--warning-bg)' : 'var(--info-bg)',
-                            border: `1px solid ${a.type === 'warning' ? 'rgba(255,177,25,0.2)' : 'rgba(0,188,212,0.2)'}`,
-                            fontSize: '0.73rem', fontWeight: 500,
-                            color: a.type === 'warning' ? 'var(--warning)' : 'var(--info)',
-                            display: 'flex', alignItems: 'center', gap: '0.45rem',
-                          }}>
+                          <div
+                            key={a.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => { setShowDropdown(false); navigate(a.route); }}
+                            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { setShowDropdown(false); navigate(a.route); } }}
+                            style={{
+                              padding: '0.48rem 0.75rem', borderRadius: 9,
+                              background: a.type === 'warning' ? 'var(--warning-bg)' : 'var(--info-bg)',
+                              border: `1px solid ${a.type === 'warning' ? 'rgba(255,177,25,0.2)' : 'rgba(0,188,212,0.2)'}`,
+                              fontSize: '0.73rem', fontWeight: 500,
+                              color: a.type === 'warning' ? 'var(--warning)' : 'var(--info)',
+                              display: 'flex', alignItems: 'center', gap: '0.45rem',
+                              cursor: 'pointer',
+                            }}
+                          >
                             <Megaphone size={11} style={{ flexShrink: 0 }} />
-                            {a.text}
+                            <span style={{ flex: 1 }}>{a.text}</span>
+                            <ChevronRight size={12} style={{ opacity: 0.7, flexShrink: 0 }} />
                           </div>
                         ))}
                       </div>
@@ -600,7 +790,7 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                       {connectionStatus === 'live' ? 'Pushed every 10s via SSE' : 'Polling every 10s'}
                     </span>
                     <span style={{ fontSize: '0.65rem', color: 'var(--primary-accent)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 3 }}>
-                      <ShieldCheck size={10} /> Active Staff Portal
+                      <ShieldCheck size={10} /> {isHRPlus ? (isManager ? 'Department Scope' : 'Organization Portal') : 'Personal Alerts'}
                     </span>
                   </div>
                 </div>
@@ -658,6 +848,170 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
           </span>
         </div>
       </header>
+
+      {/* ── Notification Request / Action Preview Modal ── */}
+      {previewItem && createPortal(
+        <div
+          className="modal-overlay"
+          onClick={(e) => { if (e.target === e.currentTarget && !previewBusy) setPreviewItem(null); }}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 99999,
+            backgroundColor: 'rgba(15, 23, 42, 0.72)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            padding: '1rem',
+          }}
+        >
+          <div className="card" style={{ width: '100%', maxWidth: '480px', padding: '1.5rem', borderRadius: '16px', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.45)' }}>
+            {(() => {
+              const { kind, item } = previewItem;
+              const isLeave = kind === 'leave';
+              const isCorrection = kind === 'correction';
+              const isTask = kind === 'blocked_task' || kind === 'review_task' || kind === 'my_task';
+              const empObj = isTask ? item.assignedTo : item.employee;
+              const empName = empObj?.firstName ? `${empObj.firstName} ${empObj.lastName || ''}`.trim() : 'Employee';
+              const targetRoute = isLeave ? '/leaves' : isCorrection ? '/attendance' : `/tasks?taskId=${item._id}`;
+
+              return (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                    <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800 }}>
+                      {isLeave ? 'Leave Request Details' : isCorrection ? 'Attendance Correction Request' : 'Task Notification Details'}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => !previewBusy && setPreviewItem(null)}
+                      style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-color)', borderRadius: '8px', width: '30px', height: '30px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+
+                  {previewError && (
+                    <div className="alert alert-danger" style={{ marginBottom: '0.85rem', fontSize: '0.8rem' }}>
+                      <AlertCircle size={14} /> {previewError}
+                    </div>
+                  )}
+
+                  <div style={{ padding: '0.9rem', borderRadius: '12px', background: 'var(--bg-primary)', border: '1px solid var(--border-color)', fontSize: '0.84rem', display: 'flex', flexDirection: 'column', gap: '0.45rem', marginBottom: '1.15rem' }}>
+                    <div><strong>Employee:</strong> {empName} {empObj?.employeeId ? `(${empObj.employeeId})` : ''}</div>
+                    <div><strong>Status:</strong> {item.status}</div>
+
+                    {isLeave && (
+                      <>
+                        <div><strong>Leave Type:</strong> {item.leaveType}</div>
+                        <div><strong>Dates:</strong> {new Date(item.startDate).toLocaleDateString('en-IN')} – {new Date(item.endDate).toLocaleDateString('en-IN')}</div>
+                        <div><strong>Reason:</strong> {item.reason}</div>
+                      </>
+                    )}
+
+                    {isCorrection && (
+                      <>
+                        <div><strong>Date:</strong> {new Date(item.date).toLocaleDateString('en-IN')}</div>
+                        <div><strong>Type:</strong> {item.requestType || 'Correction'}</div>
+                        <div><strong>Reason:</strong> {item.reason}</div>
+                      </>
+                    )}
+
+                    {isTask && (
+                      <>
+                        <div><strong>Task:</strong> {item.taskCode ? `${item.taskCode} · ` : ''}{item.title}</div>
+                        <div><strong>Priority:</strong> {item.priority} · <strong>Progress:</strong> {item.progress || 0}%</div>
+                        {item.blockerReason && <div style={{ color: '#ef4444' }}><strong>Blocker:</strong> {item.blockerReason}</div>}
+                        {item.reviewFeedback && <div style={{ color: '#d97706' }}><strong>Feedback:</strong> {item.reviewFeedback}</div>}
+                      </>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    {isHRPlus && isLeave && item.status === 'Pending' && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,0.35)' }}
+                          disabled={previewBusy}
+                          onClick={() => handleQuickAction('leave', item._id, 'Rejected')}
+                        >
+                          <X size={14} /> Reject
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ background: '#10b981', borderColor: '#10b981' }}
+                          disabled={previewBusy}
+                          onClick={() => handleQuickAction('leave', item._id, 'Approved')}
+                        >
+                          <Check size={14} /> Approve
+                        </button>
+                      </>
+                    )}
+
+                    {isHRPlus && isCorrection && item.status === 'Pending' && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,0.35)' }}
+                          disabled={previewBusy}
+                          onClick={() => handleQuickAction('correction', item._id, 'Rejected')}
+                        >
+                          <X size={14} /> Reject
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ background: '#10b981', borderColor: '#10b981' }}
+                          disabled={previewBusy}
+                          onClick={() => handleQuickAction('correction', item._id, 'Approved')}
+                        >
+                          <Check size={14} /> Approve
+                        </button>
+                      </>
+                    )}
+
+                    {isHRPlus && kind === 'blocked_task' && (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ background: '#f59e0b', borderColor: '#f59e0b' }}
+                        disabled={previewBusy}
+                        onClick={() => handleQuickAction('blocked_task', item._id, 'resolve_blocker')}
+                      >
+                        <Check size={14} /> Resolve Blocker
+                      </button>
+                    )}
+
+                    {isHRPlus && kind === 'review_task' && (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ background: '#10b981', borderColor: '#10b981' }}
+                        disabled={previewBusy}
+                        onClick={() => handleQuickAction('review_task', item._id, 'approve')}
+                      >
+                        <Check size={14} /> Approve (100%)
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        setPreviewItem(null);
+                        navigate(targetRoute);
+                      }}
+                    >
+                      <ExternalLink size={14} /> Open Page
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>,
+        document.body
+      )}
     </>
   );
 };
