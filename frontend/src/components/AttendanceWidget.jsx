@@ -14,6 +14,7 @@ import {
   Lock,
 } from "lucide-react";
 import {
+  APP_TIMEZONE,
   formatClockTime,
   formatClockTimeWithSec,
   formatMinutesDuration,
@@ -148,10 +149,10 @@ const ProgressRing = ({
                 letterSpacing: "-0.02em",
               }}
             >
-              {time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+              {time.toLocaleTimeString("en-IN", { timeZone: APP_TIMEZONE, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true })}
             </div>
             <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)" }}>
-              {time.toLocaleDateString([], { month: "short", day: "numeric" })}
+              {time.toLocaleDateString("en-IN", { timeZone: APP_TIMEZONE, month: "short", day: "numeric" })}
             </div>
             <span
               style={{
@@ -171,9 +172,9 @@ const ProgressRing = ({
 };
 
 /* ── Mini 7-day trend bar ── */
-const DayBar = ({ day, idx, onHover, isHovered }) => {
+const DayBar = ({ day, idx, onHover, isHovered, targetHours = 8 }) => {
   const h = day.hours ?? 0;
-  const fillPct = day.status ? Math.min((h / 8) * 100, 100) : 0;
+  const fillPct = day.status ? Math.min((h / Math.max(1, targetHours)) * 100, 100) : 0;
   const color = dotColor(day.status);
   const hasData = day.status && day.status !== "Weekend";
 
@@ -188,6 +189,7 @@ const DayBar = ({ day, idx, onHover, isHovered }) => {
         cursor: hasData ? "pointer" : "default",
         position: "relative",
       }}
+      onClick={() => hasData && onHover(isHovered ? null : idx)}
       onMouseEnter={() => hasData && onHover(idx)}
       onMouseLeave={() => onHover(null)}
     >
@@ -212,7 +214,7 @@ const DayBar = ({ day, idx, onHover, isHovered }) => {
           }}
         >
           <div style={{ fontWeight: 800, color, marginBottom: 4 }}>
-            {new Date(day.date).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}
+            {new Date(day.date).toLocaleDateString("en-IN", { timeZone: APP_TIMEZONE, weekday: "short", day: "numeric", month: "short" })}
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             <span>First In: <strong>{formatClockTime(day.clockIn)}</strong></span>
@@ -369,21 +371,34 @@ const AttendanceWidget = ({ onActionComplete }) => {
   // Recompute live elapsed session timer & total working minutes every second while active
   useEffect(() => {
     const updateLive = () => {
-      const completedMins = Number(statusData.summary?.totalMinutes || 0);
+      const completedMs =
+        statusData.summary?.completedMs !== undefined
+          ? Number(statusData.summary.completedMs)
+          : Number(statusData.summary?.totalMinutes || 0) * 60000;
       if (statusData.isWorking && statusData.activeSession?.clockInTime) {
         const diffMs = Math.max(0, Date.now() - new Date(statusData.activeSession.clockInTime).getTime());
         setActiveTimerStr(formatHMS(diffMs));
-        setLiveTotalMinutes(completedMins + diffMs / 60000);
+        setLiveTotalMinutes((completedMs + diffMs) / 60000);
       } else {
         setActiveTimerStr("00:00:00");
-        setLiveTotalMinutes(completedMins);
+        setLiveTotalMinutes(completedMs / 60000);
       }
     };
     updateLive();
     if (!statusData.isWorking) return undefined;
     const iv = setInterval(updateLive, 1000);
     return () => clearInterval(iv);
-  }, [statusData.isWorking, statusData.activeSession, statusData.summary?.totalMinutes]);
+  }, [statusData.isWorking, statusData.activeSession, statusData.summary?.completedMs, statusData.summary?.totalMinutes]);
+
+  // Auto-clear success / error feedback banners after 6 seconds
+  useEffect(() => {
+    if (!success && !error) return undefined;
+    const timer = setTimeout(() => {
+      setSuccess("");
+      setError("");
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [success, error]);
 
   const handleClockIn = async () => {
     if (loading || !statusData.canClockIn) return;
@@ -434,6 +449,7 @@ const AttendanceWidget = ({ onActionComplete }) => {
 
   return (
     <div
+      className="attendance-widget-card"
       style={{
         display: "flex",
         flexDirection: "column",
@@ -493,7 +509,7 @@ const AttendanceWidget = ({ onActionComplete }) => {
           </h3>
           <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: 4, fontWeight: 600 }}>
             <Calendar size={12} />
-            {time.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
+            {time.toLocaleDateString("en-IN", { timeZone: APP_TIMEZONE, weekday: "short", month: "short", day: "numeric" })}
           </span>
         </div>
       </div>
@@ -598,7 +614,7 @@ const AttendanceWidget = ({ onActionComplete }) => {
         ) : statusData.isWorking ? (
           <>
             {/* Active Work Live Strip */}
-            <div style={{ width: "100%", display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+            <div className="attendance-live-strip" style={{ width: "100%", display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
               {[
                 { label: "Punch In", value: formatClockTime(statusData.activeSession?.clockInTime) },
                 { label: "Current Work", value: activeTimerStr },
@@ -711,7 +727,7 @@ const AttendanceWidget = ({ onActionComplete }) => {
       </div>
 
       {/* ── Daily Work Metrics Grid ── */}
-      <div style={{ width: "100%", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+      <div className="attendance-metrics-grid" style={{ width: "100%", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         {[
           {
             label: "Total Worked",
@@ -840,7 +856,7 @@ const AttendanceWidget = ({ onActionComplete }) => {
           </div>
           <div style={{ display: "flex", gap: "0.3rem", justifyContent: "space-between", alignItems: "flex-end" }}>
             {weekDays.map((day, idx) => (
-              <DayBar key={idx} day={day} idx={idx} onHover={setTooltipDay} isHovered={tooltipDay === idx} />
+              <DayBar key={day.dateKey || idx} day={day} idx={idx} targetHours={targetHours} onHover={setTooltipDay} isHovered={tooltipDay === idx} />
             ))}
           </div>
         </div>

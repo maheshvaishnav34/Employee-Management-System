@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
-import { Users, Plus, Calendar, Check, X, AlertCircle, FileText } from 'lucide-react';
+import { Users, Plus, Calendar, Check, X, AlertCircle, FileText, RefreshCw } from 'lucide-react';
 
 const STATUS_BADGES = {
   'Applied': { bg: 'rgba(103,119,239,0.12)', color: '#6777ef' },
@@ -50,7 +50,13 @@ const Recruitment = () => {
   }, []);
 
   const handleInputChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    if (name === 'phone') {
+      const digitsOnly = value.replace(/\D/g, '').slice(0, 10);
+      setFormData({ ...formData, phone: digitsOnly });
+      return;
+    }
+    setFormData({ ...formData, [name]: value });
   };
 
   const handleSubmit = async (e) => {
@@ -59,13 +65,17 @@ const Recruitment = () => {
       setError('Please fill in all required fields');
       return;
     }
+    if (formData.phone && !/^\d{10}$/.test(formData.phone)) {
+      setError('Phone number must contain digits only (0–9) and be exactly 10 digits.');
+      return;
+    }
 
     try {
       setError('');
       setSuccess('');
       const res = await api.post('/recruitment', formData);
       if (res.success) {
-        setSuccess('Candidate registered successfully!');
+        setSuccess(res.message || 'Candidate added successfully!');
         setFormData({ name: '', email: '', phone: '', designation: '', notes: '' });
         setFormOpen(false);
         fetchCandidates();
@@ -127,9 +137,20 @@ const Recruitment = () => {
           </div>
         </div>
 
-        <button onClick={() => setFormOpen(true)} className="btn btn-primary">
-          <Plus size={18} /> Add Candidate
-        </button>
+        <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={fetchCandidates}
+            disabled={loading}
+            className="btn btn-secondary"
+            title="Refresh Recruitment Board"
+          >
+            <RefreshCw size={16} className={loading ? 'spin' : ''} /> Refresh
+          </button>
+          <button onClick={() => setFormOpen(true)} className="btn btn-primary">
+            <Plus size={18} /> Add Candidate
+          </button>
+        </div>
       </div>
 
       {/* Alerts */}
@@ -296,12 +317,15 @@ const Recruitment = () => {
                   />
                 </div>
                 <div className="form-group" style={{ marginBottom: '1rem' }}>
-                  <label>Phone Number</label>
+                  <label>Phone Number (10 digits, numbers only)</label>
                   <input
-                    type="text"
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    pattern="[0-9]{10}"
                     name="phone"
                     className="form-control"
-                    placeholder="Contact number"
+                    placeholder="e.g. 9876543210"
                     value={formData.phone}
                     onChange={handleInputChange}
                   />

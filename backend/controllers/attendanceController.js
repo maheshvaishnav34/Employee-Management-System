@@ -5,8 +5,11 @@ const Employee = require('../models/Employee');
 const AuditLog = require('../models/AuditLog');
 const LeaveRequest = require('../models/LeaveRequest');
 const {
+  APP_TIMEZONE,
   HttpError,
+  getTimeZoneParts,
   getMidnightDate,
+  formatServerClockTime,
   getAttendancePolicy,
   isFirstPunchLate,
   runWithTransactionFallback,
@@ -68,7 +71,7 @@ const clockIn = async (req, res, next) => {
     if (existingActive) {
       return res.status(409).json({
         success: false,
-        message: `You already have an active Clock In started at ${new Date(existingActive.clockInTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Please clock out first.`,
+        message: `You already have an active Clock In started at ${formatServerClockTime(existingActive.clockInTime, false)}. Please clock out first.`,
       });
     }
 
@@ -154,7 +157,7 @@ const clockIn = async (req, res, next) => {
 
     res.status(201).json({
       success: true,
-      message: `Clocked in successfully at ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}.`,
+      message: `Clocked in successfully at ${formatServerClockTime(now, true)}.`,
       attendance: result.attendance,
       session: result.session,
       sessions: result.sessions,
@@ -235,7 +238,7 @@ const clockOut = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: `Clocked out successfully at ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}. Worked: ${result.session.durationHours} hrs · Total today: ${result.attendance.totalHours} hrs`,
+      message: `Clocked out successfully at ${formatServerClockTime(now, true)}. Worked: ${result.session.durationHours} hrs · Total today: ${result.attendance.totalHours} hrs`,
       attendance: result.attendance,
       session: result.session,
       sessions: result.sessions,
@@ -272,6 +275,10 @@ const getTodayStatus = async (req, res, next) => {
         record: null,
         policy,
         summary: {
+          completedMs: 0,
+          breakMs: 0,
+          liveTotalMs: 0,
+          remainingMs: policy.dailyTargetHours * 3600000,
           totalMinutes: 0,
           totalHours: 0,
           liveTotalMinutes: 0,
@@ -358,6 +365,10 @@ const getTodayStatus = async (req, res, next) => {
       record: activeDayRecord || null,
       policy,
       summary: {
+        completedMs: metrics.completedMs,
+        breakMs: metrics.breakMs,
+        liveTotalMs: metrics.liveTotalMs,
+        remainingMs: metrics.remainingMs,
         totalMinutes: metrics.completedMinutes,
         totalHours: metrics.completedHours,
         liveTotalMinutes: metrics.liveTotalMinutes,
@@ -1512,46 +1523,74 @@ const getWeeklySummary = async (req, res, next) => {
       return res.status(200).json({ success: true, days: [] });
     }
 
-    const today = new Date();
-    const sevenDaysAgo = new Date();
-    sevenDaysAgo.setDate(today.getDate() - 6);
-    sevenDaysAgo.setHours(0, 0, 0, 0);
+    const now = new Date();
+    const policy = await getAttendancePolicy();
+    const todayMidnight = getMidnightDate(now);
+    const sevenDaysAgo = new Date(todayMidnight.getTime() - 6 * 86400000);
 
-    const records = await Attendance.find({
-      employee: employeeId,
-      date: { $gte: sevenDaysAgo },
-    })
-      .sort({ date: 1 })
-      .lean();
+    const [records, todaySessions] = await Promise.all([
+      Attendance.find({
+        employee: employeeId,
+        date: { $gte: sevenDaysAgo, $lte: todayMidnight },
+      })
+        .sort({ date: 1 })
+        .lean(),
+      AttendanceSession.find({
+        employee: employeeId,
+        attendanceDate: todayMidnight,
+      })
+        .sort({ sessionNumber: 1, clockInTime: 1 })
+        .lean(),
+    ]);
 
     const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const days = [];
+    const todayMetrics = todaySessions.length
+      ? computeDayMetricsFromSessions(todaySessions, now, policy)
+      : null;
 
     for (let i = 6; i >= 0; i -= 1) {
-      const d = new Date();
-      d.setDate(today.getDate() - i);
-      d.setHours(0, 0, 0, 0);
+      const d = new Date(todayMidnight.getTime() - i * 86400000);
+      const dateKey = toLocalDateKey(d);
+      const parts = getTimeZoneParts(d);
+      const dow = new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
 
-      const found = records.find((r) => getMidnightDate(r.date).getTime() === d.getTime());
+      const found = records.find((r) => toLocalDateKey(r.date) === dateKey);
+      const isToday = i === 0;
+      const liveHours =
+        isToday && todayMetrics
+          ? todayMetrics.liveTotalHours
+          : found
+            ? found.totalHours
+            : null;
+      const liveBreakMinutes =
+        isToday && todayMetrics
+          ? todayMetrics.breakMinutes
+          : found
+            ? found.breakMinutes || 0
+            : 0;
+
       days.push({
         date: d.toISOString(),
-        dayName: dayNames[d.getDay()],
-        dayNum: d.getDate(),
-        hours: found ? found.totalHours : null,
-        breakMinutes: found ? found.breakMinutes || 0 : 0,
-        sessionsCount: found ? found.sessionCount || 1 : 0,
+        dateKey,
+        dayName: dayNames[dow],
+        dayNum: parts.day,
+        hours: liveHours,
+        breakMinutes: liveBreakMinutes,
+        sessionsCount: isToday && todaySessions.length ? todaySessions.length : found ? found.sessionCount || 1 : 0,
         dailyStatus: found ? found.dailyStatus : null,
-        status: found ? found.status : d.getDay() === 0 ? 'Weekend' : null,
+        status: found ? found.status : dow === 0 ? 'Weekend' : null,
         clockIn: found ? found.clockIn : null,
         clockOut: found ? found.clockOut : null,
-        isToday: i === 0,
+        isToday,
       });
     }
 
-    const weekTotal = records.reduce((sum, r) => sum + (r.totalHours || 0), 0);
+    const weekTotal = days.reduce((sum, day) => sum + (Number(day.hours) || 0), 0);
 
     res.status(200).json({
       success: true,
+      targetHours: policy.dailyTargetHours,
       days,
       weekTotal: Math.round(weekTotal * 100) / 100,
     });

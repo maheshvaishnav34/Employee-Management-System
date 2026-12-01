@@ -3623,3 +3623,18 @@ textarea.form-control {
     padding: 1.25rem 0.85rem !important;
   }
 }
+
+/* ── Attendance Console Mobile Responsiveness ── */
+@media (max-width: 480px) {
+  .attendance-widget-card {
+    padding: 1.1rem 1rem !important;
+    border-radius: 14px !important;
+  }
+  .attendance-live-strip {
+    grid-template-columns: 1fr !important;
+    gap: 6px !important;
+  }
+  .attendance-metrics-grid {
+    gap: 6px !important;
+  }
+}

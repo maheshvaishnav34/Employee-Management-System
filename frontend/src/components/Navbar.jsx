@@ -57,16 +57,26 @@ const resolveColor = (color) => {
   return color;
 };
 
-const NotifRow = ({ icon: Icon, iconColor, title, subtitle, tag, tagColor, pulse }) => {
+const NotifRow = ({ icon: Icon, iconColor, title, subtitle, tag, tagColor, pulse, onClick }) => {
   const resolvedIconColor = resolveColor(iconColor);
   const resolvedTagColor = resolveColor(tagColor);
   return (
-    <div style={{
-      display: 'flex', alignItems: 'center', gap: '0.7rem',
-      padding: '0.55rem 0.8rem', borderRadius: 10,
-      background: 'var(--bg-primary)', border: '1px solid var(--border-color)',
-      cursor: 'default', transition: 'background 0.18s',
-    }}
+    <div
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (onClick && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          onClick();
+        }
+      }}
+      style={{
+        display: 'flex', alignItems: 'center', gap: '0.7rem',
+        padding: '0.55rem 0.8rem', borderRadius: 10,
+        background: 'var(--bg-primary)', border: '1px solid var(--border-color)',
+        cursor: onClick ? 'pointer' : 'default', transition: 'background 0.18s',
+      }}
       onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-sidebar-active)'; }}
       onMouseLeave={e => { e.currentTarget.style.background = 'var(--bg-primary)'; }}
     >
@@ -450,6 +460,7 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                               subtitle={`${lr.leaveType} leave — ${lr.reason?.substring(0, 40)}${lr.reason?.length > 40 ? '…' : ''}`}
                               tag="NEW"
                               tagColor="var(--warning)"
+                              onClick={() => { setOpen(false); navigate('/leaves'); }}
                             />
                           ))}
                         </div>
@@ -464,9 +475,10 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                           icon={CheckSquare}
                           iconColor="var(--warning)"
                           title={`${notif.pendingLeaves} leave request${notif.pendingLeaves !== 1 ? 's' : ''} pending approval`}
-                          subtitle="Go to Leave Management to review"
+                          subtitle="Click to open Leave Management"
                           tag="PENDING"
                           tagColor="var(--warning)"
+                          onClick={() => { setOpen(false); navigate('/leaves'); }}
                         />
                       </div>
                     )}
@@ -485,6 +497,7 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                               subtitle={emp.department?.name || emp.birthdayDate}
                               tag={emp.isToday ? '🎉 TODAY' : 'SOON'}
                               tagColor={emp.isToday ? 'var(--success)' : 'var(--info)'}
+                              onClick={() => { setOpen(false); navigate(user?.role === 'employee' ? '/dashboard' : '/employees'); }}
                             />
                           ))}
                         </div>
@@ -505,6 +518,7 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                               subtitle={`${emp.yearsCompleted} year${emp.yearsCompleted !== 1 ? 's' : ''} at the company`}
                               tag="MILESTONE"
                               tagColor="var(--info)"
+                              onClick={() => { setOpen(false); navigate(user?.role === 'employee' ? '/dashboard' : '/employees'); }}
                             />
                           ))}
                         </div>

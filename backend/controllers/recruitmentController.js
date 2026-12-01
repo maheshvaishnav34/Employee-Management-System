@@ -23,17 +23,29 @@ const createCandidate = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Please provide name, email, and designation' });
     }
 
-    const candidate = await Candidate.create({ name, email, phone, designation, notes });
+    const cleanPhone = phone !== undefined && phone !== null ? String(phone).trim() : '';
+    if (cleanPhone && !/^\d{10}$/.test(cleanPhone)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Phone number must contain digits only (0–9) and be exactly 10 digits.',
+      });
+    }
 
-    await AuditLog.create({
-      action: 'ADD_CANDIDATE',
-      entity: 'Candidate',
-      entityId: candidate._id,
-      performedBy: req.user._id,
-      details: `Added recruitment candidate ${name} for ${designation}`,
-    });
+    const candidate = await Candidate.create({ name, email, phone: cleanPhone, designation, notes });
 
-    res.status(201).json({ success: true, data: candidate });
+    try {
+      await AuditLog.create({
+        action: 'ADD_CANDIDATE',
+        entity: 'Candidate',
+        entityId: candidate._id,
+        performedBy: req.user._id,
+        details: `Added recruitment candidate ${name} for ${designation}`,
+      });
+    } catch {
+      // Non-blocking audit log
+    }
+
+    res.status(201).json({ success: true, message: 'Candidate added successfully', data: candidate });
   } catch (error) {
     next(error);
   }
@@ -54,13 +66,17 @@ const updateCandidate = async (req, res, next) => {
 
     await candidate.save();
 
-    await AuditLog.create({
-      action: 'UPDATE_CANDIDATE',
-      entity: 'Candidate',
-      entityId: candidate._id,
-      performedBy: req.user._id,
-      details: `Updated candidate ${candidate.name} status to ${status || candidate.status}`,
-    });
+    try {
+      await AuditLog.create({
+        action: 'UPDATE_CANDIDATE',
+        entity: 'Candidate',
+        entityId: candidate._id,
+        performedBy: req.user._id,
+        details: `Updated candidate ${candidate.name} status to ${status || candidate.status}`,
+      });
+    } catch {
+      // Non-blocking audit log
+    }
 
     res.status(200).json({ success: true, data: candidate });
   } catch (error) {

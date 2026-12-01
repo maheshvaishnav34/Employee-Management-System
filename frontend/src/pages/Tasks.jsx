@@ -1,26 +1,56 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import {
   ClipboardList, Plus, CheckCircle2, Clock, AlertTriangle,
   ChevronUp, ChevronDown, Minus, X, AlertCircle, Calendar,
-  User, Circle, Edit, Trash2,
+  User, Circle, Edit, Trash2, Play, Pause, Send, ShieldAlert,
+  MessageSquare, History, Search, RotateCcw, Building2, Check,
+  ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import { SkeletonBlock } from '../components/Skeleton';
 
 const PRIORITY_COLORS = {
-  Low:      { color: '#2ebd7f', bg: 'rgba(46,189,127,0.12)' },
-  Medium:   { color: '#ffb119', bg: 'rgba(255,177,25,0.12)' },
-  High:     { color: '#ff5b5b', bg: 'rgba(255,91,91,0.12)' },
+  Low: { color: '#2ebd7f', bg: 'rgba(46,189,127,0.12)' },
+  Medium: { color: '#ffb119', bg: 'rgba(255,177,25,0.12)' },
+  High: { color: '#ff5b5b', bg: 'rgba(255,91,91,0.12)' },
   Critical: { color: '#d946ef', bg: 'rgba(217,70,239,0.12)' },
 };
 
-const STATUS_COLORS = {
-  Pending:     { color: 'var(--warning)', icon: Clock },
-  'In Progress':{ color: 'var(--primary-accent)', icon: Circle },
-  Completed:   { color: 'var(--success)', icon: CheckCircle2 },
-  Cancelled:   { color: 'var(--danger)', icon: X },
+const PRIORITY_RANK = { Critical: 4, High: 3, Medium: 2, Low: 1 };
+
+const STATUS_META = {
+  Assigned: { label: 'Assigned', color: '#64748b', bg: 'rgba(100,116,139,0.14)', icon: Clock },
+  Pending: { label: 'Assigned', color: '#64748b', bg: 'rgba(100,116,139,0.14)', icon: Clock },
+  'In Progress': { label: 'In Progress', color: '#2563eb', bg: 'rgba(37,99,235,0.12)', icon: Circle },
+  'On Hold': { label: 'On Hold', color: '#f59e0b', bg: 'rgba(245,158,11,0.14)', icon: Pause },
+  Blocked: { label: 'Blocked', color: '#ef4444', bg: 'rgba(239,68,68,0.14)', icon: ShieldAlert },
+  'Ready for Review': { label: 'Ready for Review', color: '#8b5cf6', bg: 'rgba(139,92,246,0.14)', icon: Send },
+  Completed: { label: 'Completed', color: '#10b981', bg: 'rgba(16,185,129,0.14)', icon: CheckCircle2 },
+  Cancelled: { label: 'Cancelled', color: '#ef4444', bg: 'rgba(239,68,68,0.12)', icon: X },
+};
+
+const LIFECYCLE_TABS = [
+  'All',
+  'Assigned',
+  'In Progress',
+  'On Hold',
+  'Blocked',
+  'Ready for Review',
+  'Completed',
+];
+
+const PAGE_SIZE = 8;
+
+const normalizeStatus = (status) => (status === 'Pending' ? 'Assigned' : status || 'Assigned');
+
+const isTaskOverdue = (task) => {
+  if (!task?.dueDate || normalizeStatus(task.status) === 'Completed' || task.status === 'Cancelled') return false;
+  const due = new Date(task.dueDate);
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  return due < startOfToday;
 };
 
 const PriorityIcon = ({ priority }) => {
@@ -30,7 +60,6 @@ const PriorityIcon = ({ priority }) => {
   return <ChevronDown size={14} color="#2ebd7f" />;
 };
 
-// Global cache for instant tasks navigation
 let cachedTasksList = null;
 let cachedTasksEmployees = null;
 
@@ -41,57 +70,100 @@ const Tasks = () => {
     try {
       const s = sessionStorage.getItem(`ems_cached_tasks_${user?.role}`);
       return s ? JSON.parse(s) : [];
-    } catch (e) { return []; }
+    } catch {
+      return [];
+    }
   });
   const [employees, setEmployees] = useState(() => {
     if (cachedTasksEmployees) return cachedTasksEmployees;
     try {
       const s = sessionStorage.getItem('ems_cached_tasks_emps');
       return s ? JSON.parse(s) : [];
-    } catch (e) { return []; }
+    } catch {
+      return [];
+    }
   });
+  const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(() => {
     if (cachedTasksList) return false;
     try {
       return !sessionStorage.getItem(`ems_cached_tasks_${user?.role}`);
-    } catch (e) { return true; }
+    } catch {
+      return true;
+    }
   });
   const [error, setError] = useState('');
-  const [filterStatus, setFilterStatus] = useState('');
+  const [bannerMsg, setBannerMsg] = useState('');
+
+  // Filters, Sorting & Pagination
+  const [filterStatus, setFilterStatus] = useState('All');
   const [filterPriority, setFilterPriority] = useState('');
+  const [filterEmployee, setFilterEmployee] = useState('');
+  const [filterDepartment, setFilterDepartment] = useState('');
+  const [filterDueDate, setFilterDueDate] = useState('');
+  const [sortBy, setSortBy] = useState('dueDate');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Create/Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
   const [formError, setFormError] = useState('');
   const [formData, setFormData] = useState({
-    title: '', description: '', assignedTo: '', dueDate: '', priority: 'Medium',
+    title: '',
+    description: '',
+    assignedTo: '',
+    department: '',
+    reportingManager: '',
+    startDate: '',
+    dueDate: '',
+    priority: 'Medium',
   });
   const [isEditMode, setIsEditMode] = useState(false);
   const [editTaskId, setEditTaskId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // Detail & Lifecycle Modal
+  const [detailTask, setDetailTask] = useState(null);
+  const [detailError, setDetailError] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
+  const [progressDraft, setProgressDraft] = useState(0);
+  const [blockerInputOpen, setBlockerInputOpen] = useState(false);
+  const [blockerReasonText, setBlockerReasonText] = useState('');
+  const [changesInputOpen, setChangesInputOpen] = useState(false);
+  const [feedbackText, setFeedbackText] = useState('');
+  const [adjustedProgress, setAdjustedProgress] = useState(75);
+  const [resolveNote, setResolveNote] = useState('');
+  const [commentText, setCommentText] = useState('');
+
   const isHRPlus = ['admin', 'hr', 'manager'].includes(user?.role);
+
+  const syncTaskInState = (updatedTask) => {
+    if (!updatedTask?._id) return;
+    setTasks((prev) => prev.map((t) => (t._id === updatedTask._id ? updatedTask : t)));
+    setDetailTask((prev) => (prev && prev._id === updatedTask._id ? updatedTask : prev));
+  };
 
   const fetchTasks = async (forceSpinner = false) => {
     try {
       if (forceSpinner || !tasks.length) setLoading(true);
-      const params = [];
-      if (filterStatus) params.push(`status=${filterStatus}`);
-      if (filterPriority) params.push(`priority=${filterPriority}`);
-      const qs = params.length ? `?${params.join('&')}` : '';
-      const res = await api.get(`/tasks${qs}`);
+      const res = await api.get('/tasks');
       if (res.success) {
-        // Guarantee only unique tasks by _id
         const unique = [];
         const seen = new Set();
-        (res.tasks || []).forEach(t => {
+        (res.tasks || []).forEach((t) => {
           if (t && t._id && !seen.has(t._id.toString())) {
             seen.add(t._id.toString());
             unique.push(t);
           }
         });
         setTasks(unique);
-        if (!filterStatus && !filterPriority) {
-          cachedTasksList = unique;
-          try { sessionStorage.setItem(`ems_cached_tasks_${user?.role}`, JSON.stringify(unique)); } catch (e) {}
+        cachedTasksList = unique;
+        try {
+          sessionStorage.setItem(`ems_cached_tasks_${user?.role}`, JSON.stringify(unique));
+        } catch {}
+        if (detailTask) {
+          const freshDetail = unique.find((t) => t._id === detailTask._id);
+          if (freshDetail) setDetailTask(freshDetail);
         }
       }
     } catch (e) {
@@ -101,39 +173,125 @@ const Tasks = () => {
     }
   };
 
-  const fetchEmployees = async () => {
+  const fetchMetaLists = async () => {
     if (!isHRPlus) return;
     try {
-      const res = await api.get('/employees');
-      if (res.success) {
-        setEmployees(res.employees);
-        cachedTasksEmployees = res.employees;
-        try { sessionStorage.setItem('ems_cached_tasks_emps', JSON.stringify(res.employees)); } catch (e) {}
+      const [empRes, deptRes] = await Promise.all([
+        api.get('/employees'),
+        api.get('/departments'),
+      ]);
+      if (empRes.success) {
+        setEmployees(empRes.employees || []);
+        cachedTasksEmployees = empRes.employees || [];
+        try {
+          sessionStorage.setItem('ems_cached_tasks_emps', JSON.stringify(empRes.employees || []));
+        } catch {}
       }
-    } catch (e) {}
+      if (deptRes.success) {
+        setDepartments(deptRes.departments || deptRes.data || []);
+      }
+    } catch {}
   };
 
   useEffect(() => {
     fetchTasks();
-    fetchEmployees();
-  }, [filterStatus, filterPriority]);
+    fetchMetaLists();
+  }, []);
 
-  // Handle ESC key to dismiss modal
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filterStatus, filterPriority, filterEmployee, filterDepartment, filterDueDate, sortBy, searchTerm]);
+
+  useEffect(() => {
+    if (!bannerMsg) return undefined;
+    const t = setTimeout(() => setBannerMsg(''), 5000);
+    return () => clearTimeout(t);
+  }, [bannerMsg]);
+
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && modalOpen && !submitting) {
-        setModalOpen(false);
+      if (e.key === 'Escape') {
+        if (modalOpen && !submitting) setModalOpen(false);
+        if (detailTask && !actionBusy) setDetailTask(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [modalOpen, submitting]);
+  }, [modalOpen, submitting, detailTask, actionBusy]);
+
+  const openDetailModal = (task) => {
+    setDetailTask(task);
+    setDetailError('');
+    setProgressDraft(Math.min(90, task.progress || 0));
+    setBlockerInputOpen(false);
+    setBlockerReasonText('');
+    setChangesInputOpen(false);
+    setFeedbackText('');
+    setAdjustedProgress(Math.min(85, task.progress || 75));
+    setResolveNote('');
+    setCommentText('');
+  };
+
+  const handleLifecycleAction = async (taskId, action, payload = {}) => {
+    if (actionBusy) return;
+    try {
+      setActionBusy(true);
+      setDetailError('');
+      const res = await api.post(`/tasks/${taskId}/action`, { action, ...payload });
+      if (res.success && res.task) {
+        syncTaskInState(res.task);
+        setProgressDraft(Math.min(90, res.task.progress || 0));
+        setBlockerInputOpen(false);
+        setBlockerReasonText('');
+        setChangesInputOpen(false);
+        setFeedbackText('');
+        setResolveNote('');
+        setBannerMsg(res.message || 'Task updated');
+      }
+    } catch (e) {
+      if (detailTask) setDetailError(e.message || 'Action failed');
+      else setError(e.message || 'Action failed');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleAddComment = async (e) => {
+    e.preventDefault();
+    if (!detailTask || actionBusy) return;
+    if (!commentText.trim()) {
+      setDetailError('Please enter a comment before posting.');
+      return;
+    }
+    try {
+      setActionBusy(true);
+      setDetailError('');
+      const res = await api.post(`/tasks/${detailTask._id}/comments`, { text: commentText.trim() });
+      if (res.success && res.task) {
+        syncTaskInState(res.task);
+        setCommentText('');
+      }
+    } catch (e2) {
+      setDetailError(e2.message || 'Failed to add comment');
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
   const handleOpenAdd = () => {
     setIsEditMode(false);
     setEditTaskId(null);
     setFormError('');
-    setFormData({ title: '', description: '', assignedTo: '', dueDate: '', priority: 'Medium' });
+    setFormData({
+      title: '',
+      description: '',
+      assignedTo: '',
+      department: '',
+      reportingManager: '',
+      startDate: new Date().toISOString().split('T')[0],
+      dueDate: '',
+      priority: 'Medium',
+    });
     setModalOpen(true);
   };
 
@@ -145,6 +303,9 @@ const Tasks = () => {
       title: task.title,
       description: task.description || '',
       assignedTo: task.assignedTo?._id || task.assignedTo || '',
+      department: task.department?._id || task.assignedTo?.department?._id || '',
+      reportingManager: task.reportingManager?._id || '',
+      startDate: task.startDate ? new Date(task.startDate).toISOString().split('T')[0] : '',
       dueDate: task.dueDate ? new Date(task.dueDate).toISOString().split('T')[0] : '',
       priority: task.priority || 'Medium',
     });
@@ -155,9 +316,12 @@ const Tasks = () => {
     if (!window.confirm('Are you sure you want to delete this task?')) return;
     try {
       const res = await api.delete(`/tasks/${id}`);
-      if (res.success) fetchTasks();
+      if (res.success) {
+        if (detailTask?._id === id) setDetailTask(null);
+        fetchTasks();
+      }
     } catch (e) {
-      alert(e.message || 'Failed to delete task');
+      setError(e.message || 'Failed to delete task');
     }
   };
 
@@ -171,17 +335,19 @@ const Tasks = () => {
     try {
       setSubmitting(true);
       setFormError('');
-      let res;
-      if (isEditMode) {
-        res = await api.put(`/tasks/${editTaskId}`, { ...formData, title: formData.title.trim() });
-      } else {
-        res = await api.post('/tasks', { ...formData, title: formData.title.trim() });
-      }
+      const payload = { ...formData, title: formData.title.trim() };
+      if (!payload.department) delete payload.department;
+      if (!payload.reportingManager) delete payload.reportingManager;
+
+      const res = isEditMode
+        ? await api.put(`/tasks/${editTaskId}`, payload)
+        : await api.post('/tasks', payload);
+
       if (res.success) {
         setModalOpen(false);
         setIsEditMode(false);
         setEditTaskId(null);
-        setFormData({ title: '', description: '', assignedTo: '', dueDate: '', priority: 'Medium' });
+        setBannerMsg(isEditMode ? 'Task updated successfully!' : 'Task assigned successfully!');
         fetchTasks(true);
       } else {
         setFormError(res.message || 'Failed to save task');
@@ -193,28 +359,90 @@ const Tasks = () => {
     }
   };
 
-  const handleStatusChange = async (taskId, newStatus, newProgress) => {
-    try {
-      const updates = { status: newStatus };
-      if (newProgress !== undefined) updates.progress = newProgress;
-      await api.put(`/tasks/${taskId}`, updates);
-      fetchTasks();
-    } catch (e) {
-      alert(e.message);
+  const counts = useMemo(() => {
+    const map = { All: tasks.length, overdue: 0 };
+    for (const tab of LIFECYCLE_TABS.slice(1)) {
+      map[tab] = tasks.filter((t) => normalizeStatus(t.status) === tab).length;
     }
-  };
+    map.overdue = tasks.filter(isTaskOverdue).length;
+    return map;
+  }, [tasks]);
 
-  const stats = {
-    total: tasks.length,
-    pending: tasks.filter(t => t.status === 'Pending').length,
-    inProgress: tasks.filter(t => t.status === 'In Progress').length,
-    completed: tasks.filter(t => t.status === 'Completed').length,
+  const pendingReviews = useMemo(
+    () => tasks.filter((t) => normalizeStatus(t.status) === 'Ready for Review'),
+    [tasks]
+  );
+
+  const filteredTasks = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const endOfToday = new Date();
+    endOfToday.setHours(23, 59, 59, 999);
+
+    const list = tasks.filter((t) => {
+      const st = normalizeStatus(t.status);
+      if (filterStatus !== 'All' && st !== filterStatus) return false;
+      if (filterPriority && t.priority !== filterPriority) return false;
+      if (filterEmployee && String(t.assignedTo?._id || t.assignedTo) !== filterEmployee) return false;
+      const deptId = String(t.department?._id || t.assignedTo?.department?._id || '');
+      if (filterDepartment && deptId !== filterDepartment) return false;
+
+      if (filterDueDate === 'overdue' && !isTaskOverdue(t)) return false;
+      if (filterDueDate === 'today') {
+        if (!t.dueDate) return false;
+        const d = new Date(t.dueDate);
+        if (d < startOfToday || d > endOfToday) return false;
+      }
+      if (filterDueDate === 'upcoming') {
+        if (!t.dueDate || new Date(t.dueDate) <= endOfToday) return false;
+      }
+
+      if (q) {
+        const empName = `${t.assignedTo?.firstName || ''} ${t.assignedTo?.lastName || ''}`.toLowerCase();
+        const hay = `${t.taskCode || ''} ${t.title || ''} ${t.description || ''} ${empName}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'priority') {
+        return (PRIORITY_RANK[b.priority] || 0) - (PRIORITY_RANK[a.priority] || 0);
+      }
+      if (sortBy === 'progress') {
+        return (b.progress || 0) - (a.progress || 0);
+      }
+      if (sortBy === 'newest') {
+        return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+      }
+      // dueDate ascending (missing due dates last)
+      const da = a.dueDate ? new Date(a.dueDate).getTime() : Number.MAX_SAFE_INTEGER;
+      const db = b.dueDate ? new Date(b.dueDate).getTime() : Number.MAX_SAFE_INTEGER;
+      return da - db;
+    });
+  }, [tasks, filterStatus, filterPriority, filterEmployee, filterDepartment, filterDueDate, sortBy, searchTerm]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredTasks.length / PAGE_SIZE));
+  const paginatedTasks = useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return filteredTasks.slice(start, start + PAGE_SIZE);
+  }, [filteredTasks, currentPage]);
+
+  const resetAllFilters = () => {
+    setFilterStatus('All');
+    setFilterPriority('');
+    setFilterEmployee('');
+    setFilterDepartment('');
+    setFilterDueDate('');
+    setSortBy('dueDate');
+    setSearchTerm('');
   };
 
   return (
     <div className="page-container page-enter">
       {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '2rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1.75rem', flexWrap: 'wrap' }}>
         <div style={{
           width: '48px', height: '48px', borderRadius: '14px',
           background: 'linear-gradient(135deg, #6777ef 0%, #a78bfa 100%)',
@@ -226,7 +454,9 @@ const Tasks = () => {
         <div>
           <h1 style={{ fontSize: '1.5rem', fontWeight: 800, margin: 0 }}>Task Management</h1>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: 0 }}>
-            {isHRPlus ? 'Assign and track tasks across the team' : 'Your assigned tasks and progress'}
+            {isHRPlus
+              ? 'Manager Dashboard: assign tasks, resolve blockers, and review submissions before completion'
+              : 'Employee Dashboard: track assigned tasks (0–90%), report blockers, and submit for manager review'}
           </p>
         </div>
         {isHRPlus && (
@@ -236,46 +466,211 @@ const Tasks = () => {
         )}
       </div>
 
-      {error && <div className="alert alert-danger" style={{ marginBottom: '1rem' }}><AlertCircle size={16} /> {error}</div>}
+      {error && (
+        <div className="alert alert-danger" style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <AlertCircle size={16} /> <span>{error}</span>
+          <button type="button" onClick={() => setError('')} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: 'inherit' }}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
-      {/* Stats Row */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1rem', marginBottom: '1.5rem' }} className="four-column-grid">
+      {bannerMsg && (
+        <div
+          style={{
+            marginBottom: '1rem',
+            padding: '0.75rem 1rem',
+            borderRadius: '10px',
+            background: 'rgba(16,185,129,0.12)',
+            border: '1px solid rgba(16,185,129,0.3)',
+            color: '#10b981',
+            fontWeight: 600,
+            fontSize: '0.85rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+          }}
+        >
+          <CheckCircle2 size={16} /> <span>{bannerMsg}</span>
+        </div>
+      )}
+
+      {/* KPI Summary Cards */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '0.8rem', marginBottom: '1.25rem' }}>
         {[
-          { label: 'Total Tasks', value: stats.total, color: 'var(--primary-accent)' },
-          { label: 'Pending', value: stats.pending, color: 'var(--warning)' },
-          { label: 'In Progress', value: stats.inProgress, color: 'var(--info)' },
-          { label: 'Completed', value: stats.completed, color: 'var(--success)' },
-        ].map(s => (
-          <div key={s.label} className="card" style={{ textAlign: 'center', padding: '1.25rem' }}>
-            <div style={{ fontSize: '2rem', fontWeight: 800, color: s.color }}>{s.value}</div>
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600, marginTop: '0.25rem' }}>{s.label}</div>
+          { label: isHRPlus ? 'Total Tasks' : 'My Total Tasks', value: counts.All, color: 'var(--primary-accent)', onClick: () => { setFilterStatus('All'); setFilterDueDate(''); } },
+          { label: 'Assigned', value: counts.Assigned || 0, color: '#64748b', onClick: () => { setFilterStatus('Assigned'); setFilterDueDate(''); } },
+          { label: 'In Progress', value: counts['In Progress'] || 0, color: '#2563eb', onClick: () => { setFilterStatus('In Progress'); setFilterDueDate(''); } },
+          { label: 'On Hold', value: counts['On Hold'] || 0, color: '#f59e0b', onClick: () => { setFilterStatus('On Hold'); setFilterDueDate(''); } },
+          { label: 'Blocked', value: counts.Blocked || 0, color: '#ef4444', onClick: () => { setFilterStatus('Blocked'); setFilterDueDate(''); } },
+          { label: 'Ready for Review', value: counts['Ready for Review'] || 0, color: '#8b5cf6', onClick: () => { setFilterStatus('Ready for Review'); setFilterDueDate(''); } },
+          { label: 'Completed', value: counts.Completed || 0, color: '#10b981', onClick: () => { setFilterStatus('Completed'); setFilterDueDate(''); } },
+          ...(isHRPlus ? [{ label: 'Overdue', value: counts.overdue || 0, color: '#dc2626', onClick: () => { setFilterStatus('All'); setFilterDueDate('overdue'); } }] : []),
+        ].map((s) => (
+          <div
+            key={s.label}
+            className="card"
+            onClick={s.onClick}
+            style={{
+              textAlign: 'center',
+              padding: '0.95rem 0.65rem',
+              cursor: 'pointer',
+            }}
+          >
+            <div style={{ fontSize: '1.55rem', fontWeight: 800, color: s.color }}>{s.value}</div>
+            <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', fontWeight: 600, marginTop: '0.2rem' }}>{s.label}</div>
           </div>
         ))}
       </div>
 
-      {/* Filters */}
-      <div className="card" style={{ padding: '1rem 1.5rem', marginBottom: '1.5rem' }}>
-        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-          <select className="form-control" value={filterStatus} onChange={e => setFilterStatus(e.target.value)} style={{ width: '180px' }}>
-            <option value="">All Statuses</option>
-            {['Pending', 'In Progress', 'Completed', 'Cancelled'].map(s => <option key={s}>{s}</option>)}
-          </select>
-          <select className="form-control" value={filterPriority} onChange={e => setFilterPriority(e.target.value)} style={{ width: '180px' }}>
+      {/* Dedicated Pending Reviews Section for Managers */}
+      {isHRPlus && pendingReviews.length > 0 && (
+        <div
+          className="card"
+          style={{
+            padding: '1rem 1.25rem',
+            marginBottom: '1.25rem',
+            borderLeft: '4px solid #8b5cf6',
+            background: 'rgba(139, 92, 246, 0.05)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 800, fontSize: '0.92rem', color: '#8b5cf6' }}>
+              <Send size={16} />
+              <span>Pending Manager Reviews ({pendingReviews.length})</span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ fontSize: '0.74rem', padding: '0.3rem 0.7rem' }}
+              onClick={() => setFilterStatus('Ready for Review')}
+            >
+              Filter Ready for Review
+            </button>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.65rem' }}>
+            {pendingReviews.slice(0, 4).map((rt) => (
+              <div
+                key={rt._id}
+                style={{
+                  padding: '0.75rem 0.9rem',
+                  borderRadius: '10px',
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border-color)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#8b5cf6' }}>{rt.taskCode || 'TASK'} · {rt.progress}%</div>
+                  <div style={{ fontSize: '0.84rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{rt.title}</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                    {rt.assignedTo?.firstName} {rt.assignedTo?.lastName}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ fontSize: '0.74rem', padding: '0.35rem 0.7rem', background: '#8b5cf6', borderColor: '#8b5cf6', flexShrink: 0 }}
+                  onClick={() => openDetailModal(rt)}
+                >
+                  Review
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Status Tabs & Search / Multi-Filters */}
+      <div className="card" style={{ padding: '1rem 1.25rem', marginBottom: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+        <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+          {LIFECYCLE_TABS.map((tab) => {
+            const active = filterStatus === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setFilterStatus(tab)}
+                style={{
+                  padding: '0.38rem 0.8rem',
+                  borderRadius: '999px',
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                  border: active ? '1px solid var(--primary-accent)' : '1px solid var(--border-color)',
+                  background: active ? 'rgba(37,99,235,0.12)' : 'var(--bg-primary)',
+                  color: active ? 'var(--primary-accent)' : 'var(--text-secondary)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                }}
+              >
+                <span>{tab}</span>
+                <span style={{ fontSize: '0.7rem', opacity: 0.85 }}>({counts[tab] || 0})</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ position: 'relative', flex: '1 1 200px', minWidth: '180px' }}>
+            <Search size={15} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
+            <input
+              type="text"
+              className="form-control"
+              placeholder="Search TASK ID, title, or employee..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              style={{ paddingLeft: '2.2rem' }}
+            />
+          </div>
+          <select className="form-control" value={filterPriority} onChange={(e) => setFilterPriority(e.target.value)} style={{ width: '145px' }}>
             <option value="">All Priorities</option>
-            {['Low', 'Medium', 'High', 'Critical'].map(p => <option key={p}>{p}</option>)}
+            {['Low', 'Medium', 'High', 'Critical'].map((p) => <option key={p}>{p}</option>)}
           </select>
-          {(filterStatus || filterPriority) && (
-            <button className="btn btn-secondary" onClick={() => { setFilterStatus(''); setFilterPriority(''); }}>
+          {isHRPlus && (
+            <>
+              <select className="form-control" value={filterEmployee} onChange={(e) => setFilterEmployee(e.target.value)} style={{ width: '165px' }}>
+                <option value="">All Employees</option>
+                {employees.map((e) => (
+                  <option key={e._id} value={e._id}>{e.firstName} {e.lastName}</option>
+                ))}
+              </select>
+              <select className="form-control" value={filterDepartment} onChange={(e) => setFilterDepartment(e.target.value)} style={{ width: '160px' }}>
+                <option value="">All Departments</option>
+                {departments.map((d) => (
+                  <option key={d._id} value={d._id}>{d.name}</option>
+                ))}
+              </select>
+            </>
+          )}
+          <select className="form-control" value={filterDueDate} onChange={(e) => setFilterDueDate(e.target.value)} style={{ width: '145px' }}>
+            <option value="">All Due Dates</option>
+            <option value="overdue">Overdue</option>
+            <option value="today">Due Today</option>
+            <option value="upcoming">Upcoming</option>
+          </select>
+          <select className="form-control" value={sortBy} onChange={(e) => setSortBy(e.target.value)} style={{ width: '150px' }}>
+            <option value="dueDate">Sort: Due Date</option>
+            <option value="priority">Sort: Priority</option>
+            <option value="progress">Sort: Progress</option>
+            <option value="newest">Sort: Newest</option>
+          </select>
+          {(filterStatus !== 'All' || filterPriority || filterEmployee || filterDepartment || filterDueDate || searchTerm) && (
+            <button className="btn btn-secondary" onClick={resetAllFilters}>
               Reset
             </button>
           )}
         </div>
       </div>
 
-      {/* Task Cards */}
+      {/* Task List */}
       {loading ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          {[0,1,2,3,4].map(i => (
+          {[0, 1, 2, 3].map((i) => (
             <div key={i} className="card" style={{ padding: '1.25rem 1.5rem', display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>
               <SkeletonBlock width="40px" height="40px" borderRadius="12px" />
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -287,99 +682,247 @@ const Tasks = () => {
             </div>
           ))}
         </div>
-      ) : tasks.length === 0 ? (
+      ) : paginatedTasks.length === 0 ? (
         <div className="card" style={{ textAlign: 'center', padding: '3rem' }}>
           <ClipboardList size={48} style={{ color: 'var(--text-secondary)', marginBottom: '1rem' }} />
-          <p style={{ color: 'var(--text-secondary)' }}>No tasks found</p>
+          <p style={{ color: 'var(--text-secondary)', margin: 0 }}>No tasks match the selected filters</p>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          {tasks.map(task => {
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          {paginatedTasks.map((task) => {
             const pColor = PRIORITY_COLORS[task.priority] || PRIORITY_COLORS.Medium;
-            const sInfo = STATUS_COLORS[task.status] || {};
-            const isOverdue = task.dueDate && new Date(task.dueDate) < new Date() && task.status !== 'Completed';
+            const normStatus = normalizeStatus(task.status);
+            const sMeta = STATUS_META[normStatus] || STATUS_META.Assigned;
+            const overdue = isTaskOverdue(task);
+            const deptName = task.department?.name || task.assignedTo?.department?.name;
+            const mgrName = task.reportingManager?.firstName
+              ? `${task.reportingManager.firstName} ${task.reportingManager.lastName || ''}`.trim()
+              : (task.assignedBy?.username || 'System');
 
             return (
-              <div key={task._id} className="card" style={{
-                padding: '1.25rem 1.5rem',
-                borderLeft: `3px solid ${pColor.color}`,
-                display: 'flex', alignItems: 'flex-start', gap: '1rem',
-              }}>
-                <div style={{ flex: 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
-                    <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0 }}>{task.title}</h3>
+              <div
+                key={task._id}
+                className="card"
+                style={{
+                  padding: '1.2rem 1.4rem',
+                  borderLeft: `3.5px solid ${pColor.color}`,
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  gap: '1rem',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.45rem', flexWrap: 'wrap' }}>
+                    {task.taskCode && (
+                      <span style={{
+                        padding: '0.15rem 0.55rem',
+                        borderRadius: '6px',
+                        fontSize: '0.7rem',
+                        fontWeight: 800,
+                        background: 'var(--bg-primary)',
+                        border: '1px solid var(--border-color)',
+                        color: 'var(--text-secondary)',
+                      }}>
+                        {task.taskCode}
+                      </span>
+                    )}
+                    <h3
+                      onClick={() => openDetailModal(task)}
+                      style={{ fontSize: '1.02rem', fontWeight: 700, margin: 0, cursor: 'pointer' }}
+                    >
+                      {task.title}
+                    </h3>
                     <span style={{
                       padding: '0.15rem 0.6rem', borderRadius: '99px', fontSize: '0.7rem', fontWeight: 700,
-                      background: pColor.bg, color: pColor.color, display: 'flex', alignItems: 'center', gap: '3px',
+                      background: pColor.bg, color: pColor.color, display: 'inline-flex', alignItems: 'center', gap: '3px',
                     }}>
                       <PriorityIcon priority={task.priority} /> {task.priority}
                     </span>
-                    {isOverdue && (
-                      <span style={{ padding: '0.15rem 0.6rem', borderRadius: '99px', fontSize: '0.7rem', fontWeight: 700, background: 'rgba(255,91,91,0.12)', color: 'var(--danger)' }}>
+                    <span style={{
+                      padding: '0.15rem 0.65rem', borderRadius: '99px', fontSize: '0.72rem', fontWeight: 700,
+                      background: sMeta.bg, color: sMeta.color,
+                    }}>
+                      {sMeta.label}
+                    </span>
+                    {overdue && (
+                      <span style={{ padding: '0.15rem 0.6rem', borderRadius: '99px', fontSize: '0.7rem', fontWeight: 700, background: 'rgba(239,68,68,0.12)', color: '#ef4444' }}>
                         ⚠ Overdue
                       </span>
                     )}
                   </div>
+
                   {task.description && (
-                    <p style={{ fontSize: '0.83rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem', lineHeight: 1.5 }}>{task.description}</p>
+                    <p style={{ fontSize: '0.83rem', color: 'var(--text-secondary)', margin: '0 0 0.65rem', lineHeight: 1.5 }}>
+                      {task.description}
+                    </p>
                   )}
-                  <div style={{ display: 'flex', gap: '1rem', fontSize: '0.78rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
-                    <span><User size={12} style={{ verticalAlign: 'middle' }} /> {task.assignedTo?.firstName ? `${task.assignedTo.firstName} ${task.assignedTo.lastName || ''}`.trim() : (task.assignedTo?.name || 'Unassigned')}</span>
-                    {task.dueDate && (
-                      <span style={{ color: isOverdue ? 'var(--danger)' : undefined }}>
-                        <Calendar size={12} style={{ verticalAlign: 'middle' }} /> Due: {new Date(task.dueDate).toLocaleDateString()}
+
+                  {normStatus === 'Blocked' && task.blockerReason && (
+                    <div style={{
+                      marginBottom: '0.65rem',
+                      padding: '0.5rem 0.75rem',
+                      borderRadius: '8px',
+                      background: 'rgba(239,68,68,0.09)',
+                      border: '1px solid rgba(239,68,68,0.24)',
+                      color: '#ef4444',
+                      fontSize: '0.78rem',
+                      fontWeight: 600,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                    }}>
+                      <ShieldAlert size={14} style={{ flexShrink: 0 }} />
+                      <span>Blocker: {task.blockerReason}</span>
+                    </div>
+                  )}
+
+                  {normStatus === 'In Progress' && task.reviewFeedback && (
+                    <div style={{
+                      marginBottom: '0.65rem',
+                      padding: '0.5rem 0.75rem',
+                      borderRadius: '8px',
+                      background: 'rgba(245,158,11,0.1)',
+                      border: '1px solid rgba(245,158,11,0.28)',
+                      color: '#d97706',
+                      fontSize: '0.78rem',
+                      fontWeight: 600,
+                    }}>
+                      Manager Feedback: {task.reviewFeedback}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: '1rem', fontSize: '0.77rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
+                    <span>
+                      <User size={12} style={{ verticalAlign: 'middle' }} />{' '}
+                      {task.assignedTo?.firstName ? `${task.assignedTo.firstName} ${task.assignedTo.lastName || ''}`.trim() : 'Unassigned'}
+                    </span>
+                    {deptName && (
+                      <span>
+                        <Building2 size={12} style={{ verticalAlign: 'middle' }} /> {deptName}
                       </span>
                     )}
-                    <span>Assigned by: {task.assignedBy?.username || 'System'}</span>
+                    {task.dueDate && (
+                      <span style={{ color: overdue ? '#ef4444' : undefined }}>
+                        <Calendar size={12} style={{ verticalAlign: 'middle' }} /> Due: {new Date(task.dueDate).toLocaleDateString('en-IN')}
+                      </span>
+                    )}
+                    <span>Manager: {mgrName}</span>
+                    <span>
+                      <MessageSquare size={12} style={{ verticalAlign: 'middle' }} /> {(task.comments || []).length}
+                    </span>
                   </div>
 
                   {/* Progress Bar */}
                   <div style={{ marginTop: '0.75rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
-                      <span>Progress</span><span>{task.progress || 0}%</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
+                      <span>{normStatus === 'Completed' ? 'Manager Approved Completion' : 'Work Progress (0–90% before review)'}</span>
+                      <strong style={{ color: normStatus === 'Completed' ? '#10b981' : 'var(--text-primary)' }}>{task.progress || 0}%</strong>
                     </div>
-                    <div style={{ height: '6px', background: 'var(--border-color)', borderRadius: '99px', overflow: 'hidden' }}>
+                    <div style={{ height: '7px', background: 'var(--border-color)', borderRadius: '99px', overflow: 'hidden' }}>
                       <div style={{
-                        height: '100%', width: `${task.progress || 0}%`,
-                        background: task.status === 'Completed' ? 'var(--success)' : 'var(--primary-accent)',
-                        borderRadius: '99px', transition: 'width 0.4s ease',
+                        height: '100%',
+                        width: `${task.progress || 0}%`,
+                        background: normStatus === 'Completed' ? '#10b981' : normStatus === 'Blocked' ? '#ef4444' : normStatus === 'On Hold' ? '#f59e0b' : 'var(--primary-accent)',
+                        borderRadius: '99px',
+                        transition: 'width 0.35s ease',
                       }} />
                     </div>
                   </div>
                 </div>
 
-                {/* Status Actions */}
+                {/* Action Column */}
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.5rem', flexShrink: 0 }}>
-                  <span style={{ color: sInfo.color, fontSize: '0.8rem', fontWeight: 700 }}>{task.status}</span>
-                  {task.status !== 'Completed' && task.status !== 'Cancelled' && (
-                    <div style={{ display: 'flex', gap: '0.4rem' }}>
-                      {task.status === 'Pending' && (
-                        <button className="btn btn-secondary" style={{ fontSize: '0.75rem', padding: '0.3rem 0.7rem' }}
-                          onClick={() => handleStatusChange(task._id, 'In Progress', 30)}>
-                          Start
-                        </button>
-                      )}
-                      {task.status === 'In Progress' && (
-                        <button className="btn btn-primary" style={{ fontSize: '0.75rem', padding: '0.3rem 0.7rem', background: 'var(--success)' }}
-                          onClick={() => handleStatusChange(task._id, 'Completed', 100)}>
-                          Complete
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {task.status === 'Completed' && (
-                    <CheckCircle2 size={20} color="var(--success)" />
-                  )}
-                  {isHRPlus && (
-                    <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.75rem' }}>
+                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    {normStatus === 'Assigned' && (
                       <button
-                        onClick={() => handleOpenEdit(task)}
-                        className="btn btn-secondary btn-icon"
-                        title="Edit Task"
-                        style={{ padding: '0.25rem', height: '26px', width: '26px', minWidth: '26px' }}
+                        className="btn btn-primary"
+                        style={{ fontSize: '0.75rem', padding: '0.35rem 0.75rem' }}
+                        disabled={actionBusy}
+                        onClick={() => handleLifecycleAction(task._id, 'start')}
                       >
-                        <Edit size={13} style={{ color: 'var(--primary-accent)' }} />
+                        <Play size={13} /> Start Task
                       </button>
+                    )}
+
+                    {normStatus === 'In Progress' && (
+                      <>
+                        <button
+                          className="btn btn-secondary"
+                          style={{ fontSize: '0.75rem', padding: '0.35rem 0.7rem' }}
+                          disabled={actionBusy}
+                          onClick={() => handleLifecycleAction(task._id, 'hold')}
+                        >
+                          <Pause size={13} /> Hold
+                        </button>
+                        {(task.progress || 0) > 0 && (
+                          <button
+                            className="btn btn-primary"
+                            style={{ fontSize: '0.75rem', padding: '0.35rem 0.75rem', background: '#8b5cf6', borderColor: '#8b5cf6' }}
+                            disabled={actionBusy}
+                            onClick={() => handleLifecycleAction(task._id, 'submit_review')}
+                          >
+                            <Send size={13} /> Submit Review
+                          </button>
+                        )}
+                      </>
+                    )}
+
+                    {normStatus === 'On Hold' && (
+                      <button
+                        className="btn btn-primary"
+                        style={{ fontSize: '0.75rem', padding: '0.35rem 0.75rem' }}
+                        disabled={actionBusy}
+                        onClick={() => handleLifecycleAction(task._id, 'resume')}
+                      >
+                        <Play size={13} /> Resume
+                      </button>
+                    )}
+
+                    {isHRPlus && normStatus === 'Blocked' && (
+                      <button
+                        className="btn btn-primary"
+                        style={{ fontSize: '0.75rem', padding: '0.35rem 0.75rem', background: '#f59e0b', borderColor: '#f59e0b' }}
+                        disabled={actionBusy}
+                        onClick={() => handleLifecycleAction(task._id, 'resolve_blocker')}
+                      >
+                        <Check size={13} /> Resolve Blocker
+                      </button>
+                    )}
+
+                    {isHRPlus && normStatus === 'Ready for Review' && (
+                      <button
+                        className="btn btn-primary"
+                        style={{ fontSize: '0.75rem', padding: '0.35rem 0.75rem', background: '#10b981', borderColor: '#10b981' }}
+                        disabled={actionBusy}
+                        onClick={() => handleLifecycleAction(task._id, 'approve')}
+                      >
+                        <CheckCircle2 size={13} /> Approve (100%)
+                      </button>
+                    )}
+
+                    <button
+                      className="btn btn-secondary"
+                      style={{ fontSize: '0.75rem', padding: '0.35rem 0.75rem' }}
+                      onClick={() => openDetailModal(task)}
+                    >
+                      <History size={13} /> Details & Controls
+                    </button>
+                  </div>
+
+                  {isHRPlus && (
+                    <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.25rem' }}>
+                      {normStatus !== 'Completed' && (
+                        <button
+                          onClick={() => handleOpenEdit(task)}
+                          className="btn btn-secondary btn-icon"
+                          title="Edit Task"
+                          style={{ padding: '0.25rem', height: '26px', width: '26px', minWidth: '26px' }}
+                        >
+                          <Edit size={13} style={{ color: 'var(--primary-accent)' }} />
+                        </button>
+                      )}
                       <button
                         onClick={() => handleDeleteTask(task._id)}
                         className="btn btn-secondary btn-icon"
@@ -394,7 +937,445 @@ const Tasks = () => {
               </div>
             );
           })}
+
+          {/* Pagination */}
+          {totalPages > 1 && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filteredTasks.length)} of {filteredTasks.length} tasks
+              </span>
+              <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem' }}
+                >
+                  <ChevronLeft size={14} /> Prev
+                </button>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700, padding: '0 0.4rem' }}>
+                  Page {currentPage} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem' }}
+                >
+                  Next <ChevronRight size={14} />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
+      )}
+
+      {/* Task Detail, Lifecycle Controls, Blockers, Comments & Activity Timeline Modal */}
+      {detailTask && createPortal(
+        <div
+          className="modal-overlay"
+          onClick={(e) => { if (e.target === e.currentTarget && !actionBusy) setDetailTask(null); }}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 99999,
+            backgroundColor: 'rgba(15, 23, 42, 0.72)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            padding: '1rem',
+          }}
+        >
+          <div className="card" style={{
+            width: '100%', maxWidth: '720px', maxHeight: '90vh', overflowY: 'auto',
+            padding: '1.5rem', borderRadius: '16px',
+            boxShadow: '0 25px 50px -12px rgba(0,0,0,0.45)',
+          }}>
+            {(() => {
+              const dStatus = normalizeStatus(detailTask.status);
+              const dMeta = STATUS_META[dStatus] || STATUS_META.Assigned;
+              const dDept = detailTask.department?.name || detailTask.assignedTo?.department?.name || '—';
+              const dMgr = detailTask.reportingManager?.firstName
+                ? `${detailTask.reportingManager.firstName} ${detailTask.reportingManager.lastName || ''}`.trim()
+                : (detailTask.assignedBy?.username || 'System');
+              return (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', marginBottom: '0.85rem' }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.35rem' }}>
+                        {detailTask.taskCode && (
+                          <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--primary-accent)' }}>
+                            {detailTask.taskCode}
+                          </span>
+                        )}
+                        <span style={{ padding: '0.15rem 0.6rem', borderRadius: '99px', fontSize: '0.72rem', fontWeight: 700, background: dMeta.bg, color: dMeta.color }}>
+                          {dMeta.label}
+                        </span>
+                        <span style={{ fontSize: '0.74rem', fontWeight: 700, color: (PRIORITY_COLORS[detailTask.priority] || PRIORITY_COLORS.Medium).color }}>
+                          {detailTask.priority} Priority
+                        </span>
+                      </div>
+                      <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>{detailTask.title}</h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => !actionBusy && setDetailTask(null)}
+                      style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-color)', borderRadius: '8px', width: '32px', height: '32px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+
+                  {/* Metadata Grid */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.55rem', padding: '0.75rem', borderRadius: '10px', background: 'var(--bg-primary)', border: '1px solid var(--border-color)', marginBottom: '0.9rem', fontSize: '0.78rem' }}>
+                    <div><span style={{ color: 'var(--text-secondary)' }}>Employee:</span> <strong>{detailTask.assignedTo?.firstName} {detailTask.assignedTo?.lastName}</strong></div>
+                    <div><span style={{ color: 'var(--text-secondary)' }}>Manager:</span> <strong>{dMgr}</strong></div>
+                    <div><span style={{ color: 'var(--text-secondary)' }}>Department:</span> <strong>{dDept}</strong></div>
+                    <div><span style={{ color: 'var(--text-secondary)' }}>Start Date:</span> <strong>{detailTask.startDate ? new Date(detailTask.startDate).toLocaleDateString('en-IN') : '—'}</strong></div>
+                    <div><span style={{ color: 'var(--text-secondary)' }}>Due Date:</span> <strong>{detailTask.dueDate ? new Date(detailTask.dueDate).toLocaleDateString('en-IN') : '—'}</strong></div>
+                  </div>
+
+                  {detailTask.description && (
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 1rem', lineHeight: 1.55 }}>
+                      {detailTask.description}
+                    </p>
+                  )}
+
+                  {detailError && (
+                    <div className="alert alert-danger" style={{ marginBottom: '1rem', fontSize: '0.82rem' }}>
+                      <AlertCircle size={15} /> {detailError}
+                    </div>
+                  )}
+
+                  {/* Progress & Lifecycle Controls */}
+                  <div style={{ padding: '1rem', borderRadius: '12px', background: 'var(--bg-primary)', border: '1px solid var(--border-color)', marginBottom: '1rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', fontWeight: 700, marginBottom: '0.45rem' }}>
+                      <span>Task Progress</span>
+                      <span>{detailTask.progress || 0}%</span>
+                    </div>
+
+                    {dStatus === 'In Progress' && (
+                      <div style={{ marginBottom: '0.9rem' }}>
+                        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                          <input
+                            type="range"
+                            min={0}
+                            max={90}
+                            step={5}
+                            value={progressDraft}
+                            onChange={(e) => setProgressDraft(Number(e.target.value))}
+                            style={{ flex: 1, minWidth: '160px' }}
+                          />
+                          <strong style={{ minWidth: '40px', fontSize: '0.88rem' }}>{progressDraft}%</strong>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={actionBusy}
+                            onClick={() => handleLifecycleAction(detailTask._id, 'progress', { progress: progressDraft })}
+                            style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
+                          >
+                            Save Progress
+                          </button>
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.3rem' }}>
+                          Employees can update progress from 0% to 90%. Submit for Manager Review to reach 100%.
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Action Buttons */}
+                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      {dStatus === 'Assigned' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={actionBusy}
+                          onClick={() => handleLifecycleAction(detailTask._id, 'start')}
+                        >
+                          <Play size={14} /> Start Task
+                        </button>
+                      )}
+
+                      {dStatus === 'In Progress' && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={actionBusy}
+                            onClick={() => handleLifecycleAction(detailTask._id, 'hold')}
+                          >
+                            <Pause size={14} /> Put On Hold
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,0.35)' }}
+                            disabled={actionBusy}
+                            onClick={() => { setBlockerInputOpen((v) => !v); setChangesInputOpen(false); }}
+                          >
+                            <ShieldAlert size={14} /> Report Blocker
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            style={{ background: '#8b5cf6', borderColor: '#8b5cf6' }}
+                            disabled={actionBusy || (detailTask.progress || 0) <= 0}
+                            onClick={() => handleLifecycleAction(detailTask._id, 'submit_review')}
+                          >
+                            <Send size={14} /> Submit for Review
+                          </button>
+                        </>
+                      )}
+
+                      {dStatus === 'On Hold' && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={actionBusy}
+                            onClick={() => handleLifecycleAction(detailTask._id, 'resume')}
+                          >
+                            <Play size={14} /> Resume Task
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,0.35)' }}
+                            disabled={actionBusy}
+                            onClick={() => setBlockerInputOpen((v) => !v)}
+                          >
+                            <ShieldAlert size={14} /> Report Blocker
+                          </button>
+                        </>
+                      )}
+
+                      {isHRPlus && dStatus === 'Blocked' && (
+                        <div style={{ width: '100%', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
+                          <input
+                            type="text"
+                            className="form-control"
+                            placeholder="Resolution comments (optional)"
+                            value={resolveNote}
+                            onChange={(e) => setResolveNote(e.target.value)}
+                            style={{ flex: 1, minWidth: '180px' }}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            style={{ background: '#f59e0b', borderColor: '#f59e0b' }}
+                            disabled={actionBusy}
+                            onClick={() => handleLifecycleAction(detailTask._id, 'resolve_blocker', { note: resolveNote })}
+                          >
+                            <Check size={14} /> Resolve Blocker
+                          </button>
+                        </div>
+                      )}
+
+                      {isHRPlus && dStatus === 'Ready for Review' && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            style={{ background: '#10b981', borderColor: '#10b981' }}
+                            disabled={actionBusy}
+                            onClick={() => handleLifecycleAction(detailTask._id, 'approve')}
+                          >
+                            <CheckCircle2 size={14} /> Approve (100%)
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ color: '#d97706', borderColor: 'rgba(245,158,11,0.4)' }}
+                            disabled={actionBusy}
+                            onClick={() => setChangesInputOpen((v) => !v)}
+                          >
+                            <RotateCcw size={14} /> Request Changes
+                          </button>
+                        </>
+                      )}
+
+                      {isHRPlus && (dStatus === 'Completed' || dStatus === 'Cancelled') && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={actionBusy}
+                          onClick={() => handleLifecycleAction(detailTask._id, 'reopen')}
+                        >
+                          <RotateCcw size={14} /> Reopen Task
+                        </button>
+                      )}
+                    </div>
+
+                    {blockerInputOpen && (
+                      <div style={{ marginTop: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                        <textarea
+                          className="form-control"
+                          rows={2}
+                          placeholder="Describe the blocker clearly (required)..."
+                          value={blockerReasonText}
+                          onChange={(e) => setBlockerReasonText(e.target.value)}
+                        />
+                        <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                          <button type="button" className="btn btn-secondary" onClick={() => setBlockerInputOpen(false)}>Cancel</button>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            style={{ background: '#ef4444', borderColor: '#ef4444' }}
+                            disabled={actionBusy}
+                            onClick={() => handleLifecycleAction(detailTask._id, 'block', { reason: blockerReasonText })}
+                          >
+                            Submit Blocker
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {changesInputOpen && isHRPlus && (
+                      <div style={{ marginTop: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                        <textarea
+                          className="form-control"
+                          rows={2}
+                          placeholder="Enter manager feedback for requested changes (required)..."
+                          value={feedbackText}
+                          onChange={(e) => setFeedbackText(e.target.value)}
+                        />
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Adjust Progress:</span>
+                          <input
+                            type="number"
+                            className="form-control"
+                            min={0}
+                            max={90}
+                            value={adjustedProgress}
+                            onChange={(e) => setAdjustedProgress(Number(e.target.value))}
+                            style={{ width: '90px' }}
+                          />
+                          <div style={{ marginLeft: 'auto', display: 'flex', gap: '0.5rem' }}>
+                            <button type="button" className="btn btn-secondary" onClick={() => setChangesInputOpen(false)}>Cancel</button>
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              style={{ background: '#f59e0b', borderColor: '#f59e0b' }}
+                              disabled={actionBusy}
+                              onClick={() => handleLifecycleAction(detailTask._id, 'request_changes', { feedback: feedbackText, progress: adjustedProgress })}
+                            >
+                              Send Feedback
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Structured Blocker History */}
+                  {(detailTask.blockers || []).length > 0 && (
+                    <div style={{ marginBottom: '1rem' }}>
+                      <h4 style={{ fontSize: '0.86rem', fontWeight: 800, margin: '0 0 0.5rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <ShieldAlert size={15} color="#ef4444" /> Blocker History ({detailTask.blockers.length})
+                      </h4>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                        {detailTask.blockers.map((b, idx) => (
+                          <div key={b._id || idx} style={{
+                            padding: '0.55rem 0.75rem',
+                            borderRadius: '8px',
+                            background: 'var(--bg-primary)',
+                            border: '1px solid var(--border-color)',
+                            fontSize: '0.78rem',
+                          }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.2rem' }}>
+                              <strong>{b.blockerId} · {b.reportedByName}</strong>
+                              <span style={{
+                                fontSize: '0.7rem', fontWeight: 700,
+                                color: b.resolutionStatus === 'Resolved' ? '#10b981' : '#ef4444',
+                              }}>
+                                {b.resolutionStatus}
+                              </span>
+                            </div>
+                            <div>{b.description}</div>
+                            {b.managerComments && (
+                              <div style={{ marginTop: '0.25rem', color: '#10b981', fontSize: '0.74rem' }}>
+                                Resolution: {b.managerComments} ({b.resolvedByName || 'Manager'})
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Comments */}
+                  <div style={{ marginBottom: '1.1rem' }}>
+                    <h4 style={{ fontSize: '0.86rem', fontWeight: 800, margin: '0 0 0.55rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <MessageSquare size={15} /> Comments ({(detailTask.comments || []).length})
+                    </h4>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', maxHeight: '150px', overflowY: 'auto', marginBottom: '0.6rem' }}>
+                      {(detailTask.comments || []).length === 0 ? (
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>No comments yet.</div>
+                      ) : (
+                        detailTask.comments.map((c, idx) => (
+                          <div key={c._id || idx} style={{ padding: '0.55rem 0.75rem', borderRadius: '8px', background: 'var(--bg-primary)', border: '1px solid var(--border-color)', fontSize: '0.8rem' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.2rem', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                              <strong style={{ color: 'var(--text-primary)' }}>{c.authorName} ({c.authorRole})</strong>
+                              <span>{new Date(c.createdAt).toLocaleString('en-IN')}</span>
+                            </div>
+                            <div>{c.text}</div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                    <form onSubmit={handleAddComment} style={{ display: 'flex', gap: '0.5rem' }}>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="Add a task update or comment..."
+                        value={commentText}
+                        onChange={(e) => setCommentText(e.target.value)}
+                      />
+                      <button type="submit" className="btn btn-primary" disabled={actionBusy}>
+                        Post
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* Activity Timeline */}
+                  <div>
+                    <h4 style={{ fontSize: '0.86rem', fontWeight: 800, margin: '0 0 0.55rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <History size={15} /> Activity Timeline ({(detailTask.activityTimeline || []).length})
+                    </h4>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', maxHeight: '180px', overflowY: 'auto' }}>
+                      {(detailTask.activityTimeline || []).length === 0 ? (
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>No recorded activity yet.</div>
+                      ) : (
+                        [...(detailTask.activityTimeline || [])].reverse().map((ev, idx) => (
+                          <div key={ev._id || idx} style={{
+                            padding: '0.5rem 0.75rem',
+                            borderLeft: '2.5px solid var(--primary-accent)',
+                            background: 'var(--bg-primary)',
+                            borderRadius: '0 8px 8px 0',
+                            fontSize: '0.78rem',
+                          }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                              <strong>{ev.action}</strong>
+                              <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                                {new Date(ev.timestamp).toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', marginTop: '0.15rem' }}>
+                              By {ev.actorName} ({ev.actorRole})
+                              {ev.newStatus ? ` · Status: ${ev.newStatus}` : ''}
+                              {ev.progress !== undefined ? ` · ${ev.progress}%` : ''}
+                            </div>
+                            {ev.note && <div style={{ marginTop: '0.2rem' }}>{ev.note}</div>}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>,
+        document.body
       )}
 
       {/* Create / Edit Task Modal */}
@@ -418,256 +1399,110 @@ const Tasks = () => {
             animation: 'fadeIn 0.2s ease-out',
           }}
         >
-          <div
-            className="modal-content"
-            style={{
-              width: '520px',
-              maxWidth: '96vw',
-              maxHeight: '90vh',
-              display: 'flex',
-              flexDirection: 'column',
-              borderRadius: '16px',
-              boxShadow: '0 20px 40px -15px rgba(0, 0, 0, 0.25)',
-              overflow: 'hidden',
-              background: 'var(--bg-secondary)',
-              border: '1px solid var(--border-color)',
-            }}
-          >
-            {/* Modal Header */}
-            <div
-              className="modal-header"
-              style={{
-                padding: '1.25rem 1.75rem',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                background: 'var(--bg-secondary)',
-                flexShrink: 0,
-              }}
-            >
-              <h3
-                className="modal-title"
-                style={{
-                  fontSize: '1.15rem',
-                  fontWeight: 700,
-                  margin: 0,
-                  color: 'var(--text-primary)',
-                }}
-              >
-                {isEditMode ? 'Modify Task Details' : 'Assign New Task'}
+          <div className="card" style={{
+            width: '100%',
+            maxWidth: '540px',
+            maxHeight: '90vh',
+            overflowY: 'auto',
+            borderRadius: '16px',
+            boxShadow: '0 25px 50px -12px rgba(0,0,0,0.45)',
+            position: 'relative',
+            padding: '1.75rem',
+            margin: 'auto',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+              <h3 style={{ margin: 0, fontWeight: 700, fontSize: '1.15rem' }}>
+                {isEditMode ? 'Edit Task' : 'Assign New Task'}
               </h3>
               <button
                 type="button"
-                className="modal-close-btn"
-                onClick={() => setModalOpen(false)}
-                title="Close"
+                onClick={() => !submitting && setModalOpen(false)}
+                aria-label="Close modal"
                 style={{
-                  background: 'none',
-                  border: 'none',
+                  background: 'var(--bg-primary)',
+                  border: '1px solid var(--border-color)',
                   color: 'var(--text-secondary)',
                   cursor: 'pointer',
-                  padding: '4px',
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '8px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  borderRadius: '6px',
-                  transition: 'color 0.15s ease',
                 }}
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
-
-            {/* Modal Form */}
-            <form
-              onSubmit={handleCreateTask}
-              style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, margin: 0 }}
-            >
-              <div
-                className="modal-body"
-                style={{
-                  padding: '1.4rem 1.75rem',
-                  overflowY: 'auto',
-                  flex: 1,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '1.1rem',
-                  background: 'var(--bg-secondary)',
-                }}
-              >
-                {formError && (
-                  <div
-                    className="alert alert-danger"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.6rem',
-                      padding: '0.75rem 1rem',
-                      borderRadius: '8px',
-                      fontSize: '0.85rem',
-                      margin: 0,
-                    }}
-                  >
-                    <AlertCircle size={18} style={{ flexShrink: 0 }} />
-                    <span>{formError}</span>
-                  </div>
-                )}
-
-                <div className="form-group" style={{ margin: 0 }}>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-primary)' }}>
-                    Task Title <span style={{ color: 'var(--danger)' }}>*</span>
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder="e.g. Prepare Q2 Report"
-                    value={formData.title}
-                    onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                    required
-                    style={{
-                      border: '1px solid var(--border-color)',
-                      borderRadius: '8px',
-                      height: '42px',
-                    }}
-                  />
+            {formError && <div className="alert alert-danger" style={{ marginBottom: '1rem' }}><AlertTriangle size={14} /> {formError}</div>}
+            <form onSubmit={handleCreateTask} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+              <div>
+                <label className="form-label">Task Title *</label>
+                <input className="form-control" required value={formData.title} onChange={(e) => setFormData({ ...formData, title: e.target.value })} placeholder="e.g. Implement Login API" />
+              </div>
+              <div>
+                <label className="form-label">Description</label>
+                <textarea className="form-control" rows={3} value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} placeholder="Task details..." />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+                <div>
+                  <label className="form-label">Assign To *</label>
+                  <select className="form-control" required value={formData.assignedTo} onChange={(e) => {
+                    const empId = e.target.value;
+                    const empObj = employees.find((x) => x._id === empId);
+                    setFormData({
+                      ...formData,
+                      assignedTo: empId,
+                      department: empObj?.department?._id || empObj?.department || formData.department,
+                    });
+                  }}>
+                    <option value="">Select Employee</option>
+                    {employees.map((e) => (
+                      <option key={e._id} value={e._id}>{e.firstName} {e.lastName} ({e.employeeId})</option>
+                    ))}
+                  </select>
                 </div>
-
-                <div className="form-group" style={{ margin: 0 }}>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-primary)' }}>
-                    Description
-                  </label>
-                  <textarea
-                    rows="3"
-                    className="form-control"
-                    placeholder="Task details..."
-                    style={{
-                      resize: 'vertical',
-                      minHeight: '80px',
-                      maxHeight: '160px',
-                      padding: '0.65rem 0.85rem',
-                      border: '1px solid var(--border-color)',
-                      borderRadius: '8px',
-                    }}
-                    value={formData.description}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  />
-                </div>
-
-                <div className="form-row" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', margin: 0 }}>
-                  <div className="form-group" style={{ margin: 0 }}>
-                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-primary)' }}>
-                      Assign To <span style={{ color: 'var(--danger)' }}>*</span>
-                    </label>
-                    <select
-                      className="form-control"
-                      value={formData.assignedTo}
-                      onChange={(e) => setFormData({ ...formData, assignedTo: e.target.value })}
-                      required
-                      style={{
-                        border: '1px solid var(--border-color)',
-                        borderRadius: '8px',
-                        height: '42px',
-                      }}
-                    >
-                      <option value="">Select Employee</option>
-                      {employees.map((emp) => (
-                        <option key={emp._id} value={emp._id}>
-                          {emp.firstName} {emp.lastName} {emp.designation ? `• ${emp.designation}` : `(${emp.employeeId || ''})`}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="form-group" style={{ margin: 0 }}>
-                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-primary)' }}>
-                      Priority
-                    </label>
-                    <select
-                      className="form-control"
-                      value={formData.priority}
-                      onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
-                      style={{
-                        border: '1px solid var(--border-color)',
-                        borderRadius: '8px',
-                        height: '42px',
-                      }}
-                    >
-                      <option value="Low">Low</option>
-                      <option value="Medium">Medium</option>
-                      <option value="High">High</option>
-                      <option value="Critical">Critical</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="form-group" style={{ margin: 0 }}>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-primary)' }}>
-                    Due Date
-                  </label>
-                  <input
-                    type="date"
-                    className="form-control"
-                    value={formData.dueDate}
-                    onChange={(e) => setFormData({ ...formData, dueDate: e.target.value })}
-                    style={{
-                      border: '1px solid var(--border-color)',
-                      borderRadius: '8px',
-                      height: '42px',
-                    }}
-                  />
+                <div>
+                  <label className="form-label">Department</label>
+                  <select className="form-control" value={formData.department} onChange={(e) => setFormData({ ...formData, department: e.target.value })}>
+                    <option value="">Auto from Employee</option>
+                    {departments.map((d) => (
+                      <option key={d._id} value={d._id}>{d.name}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
-
-              {/* Modal Footer */}
-              <div
-                className="modal-footer"
-                style={{
-                  padding: '1.15rem 1.75rem',
-                  borderTop: '1px solid var(--border-color)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-end',
-                  gap: '0.75rem',
-                  background: 'var(--bg-secondary)',
-                  flexShrink: 0,
-                }}
-              >
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => setModalOpen(false)}
-                  style={{
-                    padding: '0.65rem 1.5rem',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-color)',
-                    background: 'var(--bg-primary)',
-                    color: 'var(--text-primary)',
-                    fontSize: '0.88rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  style={{
-                    padding: '0.65rem 1.5rem',
-                    borderRadius: '8px',
-                    border: 'none',
-                    background: '#2563eb',
-                    color: '#ffffff',
-                    fontSize: '0.88rem',
-                    fontWeight: 600,
-                    cursor: submitting ? 'not-allowed' : 'pointer',
-                    transition: 'all 0.15s ease',
-                    boxShadow: '0 2px 8px rgba(37, 99, 235, 0.25)',
-                  }}
-                >
-                  {submitting ? 'Saving...' : isEditMode ? 'Update Task' : 'Assign Task'}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+                <div>
+                  <label className="form-label">Reporting Manager</label>
+                  <select className="form-control" value={formData.reportingManager} onChange={(e) => setFormData({ ...formData, reportingManager: e.target.value })}>
+                    <option value="">Auto (Dept Head / Assigner)</option>
+                    {employees.map((e) => (
+                      <option key={e._id} value={e._id}>{e.firstName} {e.lastName}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="form-label">Priority *</label>
+                  <select className="form-control" value={formData.priority} onChange={(e) => setFormData({ ...formData, priority: e.target.value })}>
+                    {['Low', 'Medium', 'High', 'Critical'].map((p) => <option key={p}>{p}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+                <div>
+                  <label className="form-label">Start Date</label>
+                  <input className="form-control" type="date" value={formData.startDate} onChange={(e) => setFormData({ ...formData, startDate: e.target.value })} />
+                </div>
+                <div>
+                  <label className="form-label">Due Date</label>
+                  <input className="form-control" type="date" value={formData.dueDate} onChange={(e) => setFormData({ ...formData, dueDate: e.target.value })} />
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setModalOpen(false)} disabled={submitting}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={submitting}>
+                  {submitting ? 'Saving...' : (isEditMode ? 'Save Changes' : 'Assign Task')}
                 </button>
               </div>
             </form>

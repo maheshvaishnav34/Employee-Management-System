@@ -7,6 +7,8 @@ const Setting = require('../models/Setting');
 const LeaveRequest = require('../models/LeaveRequest');
 const AttendanceRegularization = require('../models/AttendanceRegularization');
 
+const APP_TIMEZONE = process.env.APP_TIMEZONE || 'Asia/Kolkata';
+
 class HttpError extends Error {
   constructor(statusCode, message) {
     super(message);
@@ -15,17 +17,71 @@ class HttpError extends Error {
 }
 
 /**
- * Normalize a Date or YYYY-MM-DD string to local midnight (00:00:00.000).
- * Parsing YYYY-MM-DD strings explicitly prevents UTC-to-local date shift bugs.
+ * Extract calendar/clock parts in the canonical organization timezone.
  */
-const getMidnightDate = (input = new Date()) => {
+const getTimeZoneParts = (input = new Date(), timeZone = APP_TIMEZONE) => {
+  const d = new Date(input);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+
+  const map = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = Number(p.value);
+  }
+  const hour = map.hour === 24 ? 0 : map.hour;
+  return {
+    year: map.year,
+    month: map.month,
+    day: map.day,
+    hour,
+    minute: map.minute,
+    second: map.second,
+  };
+};
+
+/**
+ * Compute UTC instant corresponding to 00:00:00.000 of (year, month, day) in timeZone.
+ */
+const getMidnightForYMD = (year, month, day, timeZone = APP_TIMEZONE) => {
+  const utcGuess = Date.UTC(year, month - 1, day, 0, 0, 0, 0);
+  const p = getTimeZoneParts(new Date(utcGuess), timeZone);
+  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second, 0);
+  const offsetMs = asUtc - utcGuess;
+  return new Date(utcGuess - offsetMs);
+};
+
+/**
+ * Normalize a Date or YYYY-MM-DD string to midnight (00:00:00.000) in APP_TIMEZONE.
+ */
+const getMidnightDate = (input = new Date(), timeZone = APP_TIMEZONE) => {
   if (typeof input === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.trim())) {
     const [y, m, d] = input.trim().split('-').map(Number);
-    return new Date(y, m - 1, d, 0, 0, 0, 0);
+    return getMidnightForYMD(y, m, d, timeZone);
   }
-  const d = new Date(input);
-  d.setHours(0, 0, 0, 0);
-  return d;
+  const { year, month, day } = getTimeZoneParts(input, timeZone);
+  return getMidnightForYMD(year, month, day, timeZone);
+};
+
+/**
+ * Format a timestamp in the canonical organization timezone for server messages.
+ */
+const formatServerClockTime = (dateVal, withSeconds = false, timeZone = APP_TIMEZONE) => {
+  if (!dateVal) return '';
+  return new Date(dateVal).toLocaleTimeString('en-IN', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    ...(withSeconds ? { second: '2-digit' } : {}),
+    hour12: true,
+  });
 };
 
 /**
@@ -54,8 +110,8 @@ const isFirstPunchLate = (firstClockIn, attendanceDate, policy) => {
   const startMinutes = Number.isFinite(mm) ? mm : 30;
   const grace = Number.isFinite(policy.lateGraceMinutes) ? policy.lateGraceMinutes : 15;
 
-  const cutoff = getMidnightDate(attendanceDate);
-  cutoff.setHours(startHours, startMinutes + grace, 0, 0);
+  const midnight = getMidnightDate(attendanceDate);
+  const cutoff = new Date(midnight.getTime() + (startHours * 60 + startMinutes + grace) * 60000);
   return new Date(firstClockIn) > cutoff;
 };
 
@@ -141,6 +197,7 @@ const computeDayMetricsFromSessions = (sessions, now = new Date(), policy = {}) 
     0,
     Math.round((dailyTargetHours - liveTotalHours) * 100) / 100
   );
+  const remainingMs = Math.max(0, dailyTargetHours * 3600000 - liveTotalMs);
 
   return {
     sortedSessions: sorted,
@@ -154,10 +211,12 @@ const computeDayMetricsFromSessions = (sessions, now = new Date(), policy = {}) 
     currentBreakMinutes,
     activeElapsedMs,
     activeMinutes,
+    liveTotalMs,
     liveTotalMinutes,
     liveTotalHours,
     overtimeHours,
     remainingHours,
+    remainingMs,
     targetHours: dailyTargetHours,
     firstClockIn: sorted[0]?.clockInTime || null,
     lastClockOut: activeSession ? null : lastClosedSession?.clockOutTime || null,
@@ -422,12 +481,9 @@ const resolvePersonalPeriodRange = (
 /**
  * Format local YYYY-MM-DD key from Date.
  */
-const toLocalDateKey = (dateVal) => {
-  const d = getMidnightDate(dateVal);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+const toLocalDateKey = (dateVal, timeZone = APP_TIMEZONE) => {
+  const { year, month, day } = getTimeZoneParts(dateVal, timeZone);
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 };
 
 /**
@@ -667,8 +723,11 @@ const computePersonalOverviewStats = async ({ employeeId, periodInfo, policy, no
 };
 
 module.exports = {
+  APP_TIMEZONE,
   HttpError,
+  getTimeZoneParts,
   getMidnightDate,
+  formatServerClockTime,
   getAttendancePolicy,
   isFirstPunchLate,
   runWithTransactionFallback,

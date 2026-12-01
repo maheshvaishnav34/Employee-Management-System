@@ -1,3 +1,5 @@
+export const APP_TIMEZONE = 'Asia/Kolkata';
+
 export const formatMinutesDuration = (minutes) => {
   if (minutes === null || minutes === undefined || isNaN(minutes)) return '–';
   const totalSec = Math.round(Number(minutes) * 60);
@@ -17,24 +19,29 @@ export const formatHoursDuration = (hours) => {
 
 export const formatClockTime = (dateVal) => {
   if (!dateVal) return '–';
-  return new Date(dateVal).toLocaleTimeString([], {
+  return new Date(dateVal).toLocaleTimeString('en-IN', {
+    timeZone: APP_TIMEZONE,
     hour: '2-digit',
     minute: '2-digit',
+    hour12: true,
   });
 };
 
 export const formatClockTimeWithSec = (dateVal) => {
   if (!dateVal) return '–';
-  return new Date(dateVal).toLocaleTimeString([], {
+  return new Date(dateVal).toLocaleTimeString('en-IN', {
+    timeZone: APP_TIMEZONE,
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
+    hour12: true,
   });
 };
 
 export const formatDateDisplay = (dateVal) => {
   if (!dateVal) return '–';
   return new Date(dateVal).toLocaleDateString('en-IN', {
+    timeZone: APP_TIMEZONE,
     day: '2-digit',
     month: 'short',
     year: 'numeric',

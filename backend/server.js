@@ -29,6 +29,7 @@ const ChatMessage = require('./models/ChatMessage');
 const Mood = require('./models/Mood');
 const Poll = require('./models/Poll');
 const SkillMatrix = require('./models/SkillMatrix');
+const Task = require('./models/Task');
 const { syncMissingDesignationsFromEmployees } = require('./utils/orgHelper');
 const TransferRequest = require('./models/TransferRequest');
 const Resignation = require('./models/Resignation');
@@ -816,6 +817,138 @@ Laptops assigned by the company must remain secure. Always use the company VPN w
       console.log('Seeded employee moods and active poll.');
     } else {
       console.log('Engagement moods and polls already seeded - skipping engagement seed.');
+    }
+
+    // 7. Demo Tasks Seeding (only when Tasks collection is empty, never overwrites real records)
+    const taskCount = await Task.countDocuments();
+    if (taskCount === 0 && process.env.NODE_ENV !== 'production') {
+      const sophiaMgr = employees.find(e => e.firstName === 'Sophia') || sarahJenkins;
+      const alexEmp = employees.find(e => e.firstName === 'Alex') || johnDoe;
+      const emmaEmp = employees.find(e => e.firstName === 'Emma') || johnDoe;
+      const mgrUser = users.find(u => u.role === 'manager') || adminUser;
+      const johnUser = users.find(u => u.email === 'employee@ems.com') || users[0];
+
+      await Task.create([
+        {
+          taskCode: 'TASK-1024',
+          title: 'Implement Login API',
+          description: 'Build JWT authentication endpoint with role-based access validation.',
+          assignedTo: johnDoe._id,
+          assignedBy: mgrUser._id,
+          reportingManager: sophiaMgr._id,
+          department: johnDoe.department,
+          startDate: new Date(),
+          dueDate: new Date(Date.now() + 4 * 86400000),
+          priority: 'High',
+          status: 'In Progress',
+          progress: 45,
+          activityTimeline: [
+            {
+              action: 'Task Created & Assigned',
+              actor: mgrUser._id,
+              actorName: `${sophiaMgr.firstName} ${sophiaMgr.lastName}`.trim(),
+              actorRole: 'manager',
+              note: `Assigned to ${johnDoe.firstName} ${johnDoe.lastName}`.trim(),
+              previousStatus: '',
+              newStatus: 'Assigned',
+              progress: 0,
+            },
+            {
+              action: 'Task Started',
+              actor: johnUser._id,
+              actorName: `${johnDoe.firstName} ${johnDoe.lastName}`.trim(),
+              actorRole: 'employee',
+              note: 'Employee started working on the task.',
+              previousStatus: 'Assigned',
+              newStatus: 'In Progress',
+              progress: 0,
+            },
+            {
+              action: 'Progress Updated',
+              actor: johnUser._id,
+              actorName: `${johnDoe.firstName} ${johnDoe.lastName}`.trim(),
+              actorRole: 'employee',
+              note: 'Progress updated to 45%',
+              previousStatus: 'In Progress',
+              newStatus: 'In Progress',
+              progress: 45,
+            },
+          ],
+        },
+        {
+          taskCode: 'TASK-1025',
+          title: 'Attendance CSV UTF-8 Export Verification',
+          description: 'Verify Excel-compatible BOM CSV export for monthly attendance logs.',
+          assignedTo: alexEmp._id,
+          assignedBy: mgrUser._id,
+          reportingManager: sophiaMgr._id,
+          department: alexEmp.department,
+          startDate: new Date(Date.now() - 2 * 86400000),
+          dueDate: new Date(Date.now() + 2 * 86400000),
+          priority: 'Medium',
+          status: 'Ready for Review',
+          progress: 90,
+          submittedForReviewAt: new Date(),
+          reviews: [
+            {
+              submittedBy: johnUser._id,
+              submittedByName: `${alexEmp.firstName} ${alexEmp.lastName}`.trim(),
+              status: 'Pending',
+              progressAtReview: 90,
+            },
+          ],
+          activityTimeline: [
+            {
+              action: 'Submitted for Review',
+              actor: johnUser._id,
+              actorName: `${alexEmp.firstName} ${alexEmp.lastName}`.trim(),
+              actorRole: 'employee',
+              note: 'Submitted at 90% for manager approval.',
+              previousStatus: 'In Progress',
+              newStatus: 'Ready for Review',
+              progress: 90,
+            },
+          ],
+        },
+        {
+          taskCode: 'TASK-1026',
+          title: 'QA Regression Suite for Payroll Module',
+          description: 'Execute end-to-end QA scenarios on INR payslip generation.',
+          assignedTo: emmaEmp._id,
+          assignedBy: mgrUser._id,
+          reportingManager: sophiaMgr._id,
+          department: emmaEmp.department,
+          startDate: new Date(Date.now() - 3 * 86400000),
+          dueDate: new Date(Date.now() + 1 * 86400000),
+          priority: 'Critical',
+          status: 'Blocked',
+          progress: 35,
+          blockerReason: 'Waiting for staging tax slab seed data.',
+          blockerReportedAt: new Date(),
+          blockers: [
+            {
+              blockerId: 'BLK-101',
+              reportedBy: johnUser._id,
+              reportedByName: `${emmaEmp.firstName} ${emmaEmp.lastName}`.trim(),
+              description: 'Waiting for staging tax slab seed data.',
+              resolutionStatus: 'Open',
+            },
+          ],
+          activityTimeline: [
+            {
+              action: 'Blocker Reported',
+              actor: johnUser._id,
+              actorName: `${emmaEmp.firstName} ${emmaEmp.lastName}`.trim(),
+              actorRole: 'employee',
+              note: '[BLK-101] Waiting for staging tax slab seed data.',
+              previousStatus: 'In Progress',
+              newStatus: 'Blocked',
+              progress: 35,
+            },
+          ],
+        },
+      ]);
+      console.log('Seeded initial demo tasks.');
     }
 
     console.log('Seeding operations completed successfully!');

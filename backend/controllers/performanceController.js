@@ -54,15 +54,23 @@ const createReview = async (req, res, next) => {
     });
 
     const subjectEmp = await Employee.findById(employeeId);
-    await AuditLog.create({
-      action: 'CREATE_PERFORMANCE_REVIEW',
-      entity: 'PerformanceReview',
-      entityId: review._id,
-      performedBy: req.user._id,
-      details: `Created performance review for employee ${subjectEmp ? subjectEmp.firstName + ' ' + subjectEmp.lastName : employeeId} with rating ${rating}`,
-    });
+    try {
+      await AuditLog.create({
+        action: 'CREATE_PERFORMANCE_REVIEW',
+        entity: 'PerformanceReview',
+        entityId: review._id,
+        performedBy: req.user._id,
+        details: `Created performance review for employee ${subjectEmp ? subjectEmp.firstName + ' ' + subjectEmp.lastName : employeeId} with rating ${rating}`,
+      });
+    } catch {
+      // Non-blocking audit log
+    }
 
-    res.status(201).json({ success: true, data: review });
+    const populated = await PerformanceReview.findById(review._id)
+      .populate('employee', 'firstName lastName employeeId designation department')
+      .populate('reviewer', 'firstName lastName designation');
+
+    res.status(201).json({ success: true, message: 'Performance review logged successfully!', data: populated || review });
   } catch (error) {
     next(error);
   }

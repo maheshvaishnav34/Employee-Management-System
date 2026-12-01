@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -70,6 +71,7 @@ const Sidebar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
 
   const isReportsActive = location.pathname.startsWith('/reports');
   const [reportsOpen, setReportsOpen] = useState(() => isReportsActive);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (isReportsActive) {
@@ -345,7 +347,7 @@ const Sidebar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
         <div className="sidebar-footer" style={{ padding: '0.75rem 0.85rem', borderTop: '1px solid var(--border-color)' }}>
           <button
             type="button"
-            onClick={logout}
+            onClick={() => setLogoutConfirmOpen(true)}
             className="sidebar-logout-button"
             title="Logout"
             style={{
@@ -383,6 +385,84 @@ const Sidebar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
           </button>
         </div>
       </aside>
+
+      {logoutConfirmOpen && createPortal(
+        <div
+          className="modal-overlay"
+          onClick={(e) => { if (e.target === e.currentTarget) setLogoutConfirmOpen(false); }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 99999,
+            backgroundColor: 'rgba(15, 23, 42, 0.72)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+          }}
+        >
+          <div
+            className="card"
+            style={{
+              width: '100%',
+              maxWidth: '380px',
+              padding: '1.5rem',
+              borderRadius: '16px',
+              boxShadow: '0 25px 50px -12px rgba(0,0,0,0.45)',
+              textAlign: 'center',
+            }}
+          >
+            <div
+              style={{
+                width: '48px',
+                height: '48px',
+                borderRadius: '14px',
+                background: 'rgba(239, 68, 68, 0.12)',
+                color: '#ef4444',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 1rem',
+              }}
+            >
+              <LogOut size={22} />
+            </div>
+            <h3 style={{ margin: '0 0 0.5rem', fontSize: '1.1rem', fontWeight: 800 }}>
+              Confirm Logout
+            </h3>
+            <p style={{ margin: '0 0 1.35rem', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+              Are you sure you want to log out?
+            </p>
+            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setLogoutConfirmOpen(false)}
+                style={{ minWidth: '100px' }}
+              >
+                No
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setLogoutConfirmOpen(false);
+                  logout();
+                }}
+                style={{
+                  minWidth: '100px',
+                  background: '#ef4444',
+                  borderColor: '#ef4444',
+                }}
+              >
+                Yes
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </>
   );
 };

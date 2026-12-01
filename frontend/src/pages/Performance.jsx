@@ -444,13 +444,18 @@ const Performance = () => {
       setError('');
       const res = await api.post('/performance', formData);
       if (res.success) {
-        showToast('Performance review logged successfully!');
-        setFormData(prev => ({ ...prev, feedback: '', rating: 5 }));
         setFormOpen(false);
+        setFormData(prev => ({ ...prev, feedback: '', rating: 5 }));
+        if (res.data?._id) {
+          setReviews(prev => [res.data, ...prev.filter(r => r._id !== res.data._id)]);
+        }
+        showToast(res.message || 'Performance review logged successfully!');
         fetchReviews();
       }
     } catch (err) {
-      setError(err.message || 'Failed to submit performance review');
+      const msg = err.message || 'Failed to submit performance review';
+      setError(msg);
+      showToast(msg, false);
     }
   };
 

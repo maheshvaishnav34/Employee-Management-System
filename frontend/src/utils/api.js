@@ -7,6 +7,7 @@ export const notifyServiceUnavailable = (detail = {}) => {
 };
 
 const isNetworkFailure = (error) => {
+  if (error?.name === 'AbortError') return false;
   const msg = String(error?.message || '');
   return (
     error?.name === 'TypeError' ||

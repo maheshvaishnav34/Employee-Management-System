@@ -1,7 +1,9 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Gift, Cake, BellRing, CheckSquare, Megaphone } from 'lucide-react';
 
 const NotificationsPanel = ({ birthdays = [], anniversaries = [], pendingLeaves = 0 }) => {
+  const navigate = useNavigate();
   const announcements = [
     { id: 1, text: 'Clock in before 09:30 AM daily', type: 'info' },
     { id: 2, text: 'Submit leave requests 3 days in advance', type: 'warning' },
@@ -17,13 +19,20 @@ const NotificationsPanel = ({ birthdays = [], anniversaries = [], pendingLeaves 
 
       {/* Pending Tasks */}
       {pendingLeaves > 0 && (
-        <div style={{
-          padding: '0.75rem 1rem',
-          background: 'var(--warning-bg)',
-          borderRadius: '10px',
-          borderLeft: '3px solid var(--warning)',
-          display: 'flex', alignItems: 'center', gap: '0.6rem',
-        }}>
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => navigate('/leaves')}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') navigate('/leaves'); }}
+          style={{
+            padding: '0.75rem 1rem',
+            background: 'var(--warning-bg)',
+            borderRadius: '10px',
+            borderLeft: '3px solid var(--warning)',
+            display: 'flex', alignItems: 'center', gap: '0.6rem',
+            cursor: 'pointer',
+          }}
+        >
           <CheckSquare size={16} style={{ color: 'var(--warning)', flexShrink: 0 }} />
           <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--warning)' }}>
             {pendingLeaves} Leave Request{pendingLeaves !== 1 ? 's' : ''} awaiting your approval
