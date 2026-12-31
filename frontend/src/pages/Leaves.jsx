@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../utils/api';
 import StatCard from '../components/StatCard';
@@ -76,7 +77,8 @@ const ManagerApprovalView = ({ showToast }) => {
   const [modal, setModal] = useState(null);
   const [comment, setComment] = useState('');
   const [processing, setProcessing] = useState(false);
-  const [statusFilter, setStatusFilter] = useState('Pending');
+  const [searchParams] = useSearchParams();
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') || 'Pending');
   const [processingRemarks, setProcessingRemarks] = useState({});
 
   // Resignation Actions States

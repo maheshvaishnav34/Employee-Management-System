@@ -295,11 +295,13 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
       (notif.pendingCorrections || 0) +
       (notif.blockedTasks || 0) +
       (notif.reviewTasks || 0) +
+      (notif.unreadChatCount || 0) +
       (notif.upcomingBirthdays?.length || 0) +
       (notif.workAnniversaries?.length || 0)
     : (notif.myTaskAlerts?.length || 0) +
       (notif.pendingLeaves || 0) +
       (notif.pendingCorrections || 0) +
+      (notif.unreadChatCount || 0) +
       (notif.upcomingBirthdays?.length || 0) +
       (notif.workAnniversaries?.length || 0);
 
@@ -544,6 +546,30 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                           label="My Corrections" value={notif.pendingCorrections || 0}
                           icon={AlertCircle} color={notif.pendingCorrections > 0 ? 'var(--info)' : 'var(--success)'}
                         />
+                      </div>
+                    )}
+
+                    {/* Team Chat Unread Messages (All Roles) */}
+                    {notif.unreadChatMessages?.length > 0 && (
+                      <div>
+                        <SectionLabel icon={MessageSquare}>Team Chat Messages</SectionLabel>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                          {notif.unreadChatMessages.map((msg) => (
+                            <NotifRow
+                              key={msg._id}
+                              icon={MessageSquare}
+                              iconColor="#ec4899"
+                              title={`${msg.sender?.username || msg.sender?.email || 'User'} (${msg.sender?.role || 'staff'})`}
+                              subtitle={msg.message?.length > 46 ? `${msg.message.substring(0, 46)}…` : msg.message}
+                              tag="NEW MSG"
+                              tagColor="#ec4899"
+                              onClick={() => {
+                                setShowDropdown(false);
+                                navigate(`/chat?userId=${msg.sender?._id || ''}`);
+                              }}
+                            />
+                          ))}
+                        </div>
                       </div>
                     )}
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../utils/api';
 import StatCard from '../components/StatCard';
@@ -35,6 +36,7 @@ let cachedDashboardStats = null;
 
 const Dashboard = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   
   // Instant initial state from memory cache, session storage, or local storage
   const [data, setData] = useState(() => {
@@ -199,18 +201,18 @@ const Dashboard = () => {
 
           {/* Row 1: Employee Count Cards */}
           <div className="grid-auto-fit-4" style={{ marginBottom: '1.25rem', ...fadeInUpStyle(75) }}>
-            <StatCard title="Total Employees"   value={c.totalEmployees ?? 0}    icon={Users}     color="primary" subText={`${c.totalDepartments ?? 0} departments`} />
-            <StatCard title="Active Staff"       value={c.activeEmployees ?? 0}   icon={UserCheck} color="success" subText={`${c.newThisMonth ?? 0} joined this month`} />
-            <StatCard title="Inactive"           value={c.inactiveEmployees ?? 0} icon={UserX}     color="danger"  subText="Deactivated accounts" />
-            <StatCard title="New This Month"     value={c.newThisMonth ?? 0}      icon={UserPlus}  color="info"    subText="Recent joinings" />
+            <StatCard title="Total Employees"   value={c.totalEmployees ?? 0}    icon={Users}     color="primary" subText={`${c.totalDepartments ?? 0} departments`} onClick={() => navigate('/employees')} />
+            <StatCard title="Active Staff"       value={c.activeEmployees ?? 0}   icon={UserCheck} color="success" subText={`${c.newThisMonth ?? 0} joined this month`} onClick={() => navigate('/employees?status=Active')} />
+            <StatCard title="Inactive"           value={c.inactiveEmployees ?? 0} icon={UserX}     color="danger"  subText="Deactivated accounts" onClick={() => navigate('/employees?status=Inactive')} />
+            <StatCard title="New This Month"     value={c.newThisMonth ?? 0}      icon={UserPlus}  color="info"    subText="Recent joinings" onClick={() => navigate('/employees')} />
           </div>
 
           {/* Row 2: Attendance Summary Cards */}
           <div className="grid-auto-fit-4" style={{ marginBottom: '1.25rem', ...fadeInUpStyle(150) }}>
-            <StatCard title="Present Today"      value={c.todayPresent ?? 0}      icon={CalendarCheck} color="success" subText={`${c.attendanceRate ?? 0}% · ${c.currentlyWorking ?? 0} working now`} />
-            <StatCard title="Absent Today"       value={c.todayAbsent ?? 0}       icon={CalendarX}     color="danger"  subText="Not clocked in" />
-            <StatCard title="Late Arrivals"      value={c.todayLate ?? 0}         icon={Clock}         color="warning" subText={`${c.incompleteAttendance ?? 0} incomplete punch(es)`} />
-            <StatCard title="Pending Leaves"     value={c.pendingLeaves ?? 0}     icon={ClipboardList} color="warning" subText={`${c.approvedLeaves ?? 0} approved · ${c.rejectedLeaves ?? 0} rejected`} />
+            <StatCard title="Present Today"      value={c.todayPresent ?? 0}      icon={CalendarCheck} color="success" subText={`${c.attendanceRate ?? 0}% · ${c.currentlyWorking ?? 0} working now`} onClick={() => navigate('/attendance')} />
+            <StatCard title="Absent Today"       value={c.todayAbsent ?? 0}       icon={CalendarX}     color="danger"  subText="Not clocked in" onClick={() => navigate('/attendance')} />
+            <StatCard title="Late Arrivals"      value={c.todayLate ?? 0}         icon={Clock}         color="warning" subText={`${c.incompleteAttendance ?? 0} incomplete punch(es)`} onClick={() => navigate('/attendance')} />
+            <StatCard title="Pending Leaves"     value={c.pendingLeaves ?? 0}     icon={ClipboardList} color="warning" subText={`${c.approvedLeaves ?? 0} approved · ${c.rejectedLeaves ?? 0} rejected`} onClick={() => navigate('/leaves?status=Pending')} />
           </div>
 
           {/* Row 3: Headcount Trend + Gender + Dept Performance */}
@@ -372,17 +374,17 @@ const Dashboard = () => {
             return (
               <>
                 <div className="grid-auto-fit-4" style={{ marginBottom: '1.25rem', ...fadeInUpStyle(75) }}>
-                  <StatCard title="Total Team Members" value={totalTeamMembers} icon={Users} color="primary" subText="Assigned team headcount" />
-                  <StatCard title="Present Today" value={presentToday} icon={CalendarCheck} color="success" subText={`${c.attendanceRate ?? 0}% team attendance`} />
-                  <StatCard title="Currently Working" value={currentlyWorking} icon={Activity} color="success" subText="Clocked in now" />
-                  <StatCard title="Not Clocked In" value={notClockedIn} icon={CalendarX} color="danger" subText="Awaiting first punch" />
+                  <StatCard title="Total Team Members" value={totalTeamMembers} icon={Users} color="primary" subText="Assigned team headcount" onClick={() => navigate('/employees')} />
+                  <StatCard title="Present Today" value={presentToday} icon={CalendarCheck} color="success" subText={`${c.attendanceRate ?? 0}% team attendance`} onClick={() => navigate('/attendance')} />
+                  <StatCard title="Currently Working" value={currentlyWorking} icon={Activity} color="success" subText="Clocked in now" onClick={() => navigate('/attendance')} />
+                  <StatCard title="Not Clocked In" value={notClockedIn} icon={CalendarX} color="danger" subText="Awaiting first punch" onClick={() => navigate('/attendance')} />
                 </div>
 
                 <div className="grid-auto-fit-4" style={{ marginBottom: '1.25rem', ...fadeInUpStyle(150) }}>
-                  <StatCard title="Clocked Out" value={clockedOut} icon={UserCheck} color="info" subText="Clocked out today" />
-                  <StatCard title="Late Arrivals" value={lateArrivals} icon={Clock} color="warning" subText="First punch past grace window" />
-                  <StatCard title="Incomplete Attendance" value={incompleteAttendance} icon={AlertCircle} color="danger" subText="Missing clock-out / under hours" />
-                  <StatCard title="Total Team Working Hours" value={formatMinutesDuration(totalTeamHours * 60)} icon={Timer} color="primary" subText={`${c.pendingLeaves ?? 0} pending leave(s)`} />
+                  <StatCard title="Clocked Out" value={clockedOut} icon={UserCheck} color="info" subText="Clocked out today" onClick={() => navigate('/attendance')} />
+                  <StatCard title="Late Arrivals" value={lateArrivals} icon={Clock} color="warning" subText="First punch past grace window" onClick={() => navigate('/attendance')} />
+                  <StatCard title="Incomplete Attendance" value={incompleteAttendance} icon={AlertCircle} color="danger" subText="Missing clock-out / under hours" onClick={() => navigate('/attendance')} />
+                  <StatCard title="Total Team Working Hours" value={formatMinutesDuration(totalTeamHours * 60)} icon={Timer} color="primary" subText={`${c.pendingLeaves ?? 0} pending leave(s)`} onClick={() => navigate('/attendance')} />
                 </div>
               </>
             );
@@ -390,8 +392,8 @@ const Dashboard = () => {
 
           {/* Row 2b: Team Tasks Summary */}
           <div className="dashboard-grid-2" style={{ marginBottom: '1.25rem', ...fadeInUpStyle(180) }}>
-            <StatCard title="Pending Tasks"   value={c.pendingTasks ?? 0}   icon={ClipboardList} color="info"    subText="Tasks in progress or pending" />
-            <StatCard title="Completed Tasks" value={c.completedTasks ?? 0} icon={UserCheck}     color="success" subText="Successfully completed tasks" />
+            <StatCard title="Pending Tasks"   value={c.pendingTasks ?? 0}   icon={ClipboardList} color="info"    subText="Tasks in progress or pending" onClick={() => navigate('/tasks')} />
+            <StatCard title="Completed Tasks" value={c.completedTasks ?? 0} icon={UserCheck}     color="success" subText="Successfully completed tasks" onClick={() => navigate('/tasks')} />
           </div>
 
           {/* Row 3: Leave Quick Approve & Top Performers */}
@@ -553,10 +555,10 @@ const Dashboard = () => {
 
           {/* Stats Row */}
           <div className="grid-auto-fit-4" style={{ marginBottom: '1.25rem', ...fadeInUpStyle(50) }}>
-            <StatCard title="Present This Month" value={c.monthPresent ?? 0}               icon={CalendarCheck} color="success" subText={`${c.monthLate ?? 0} late arrivals`} />
-            <StatCard title="Hours Worked"        value={`${c.monthTotalHours ?? 0} hrs`}  icon={Clock}         color="primary" subText="Accumulated this month" />
-            <StatCard title="Pending Leaves"      value={c.leavesPending ?? 0}             icon={ClipboardList} color="warning" subText="Awaiting approval" />
-            <StatCard title="Approved Leaves"     value={c.leavesApproved ?? 0}            icon={FileSpreadsheet} color="info" subText={`${c.leavesRejected ?? 0} rejected this year`} />
+            <StatCard title="Present This Month" value={c.monthPresent ?? 0}               icon={CalendarCheck} color="success" subText={`${c.monthLate ?? 0} late arrivals`} onClick={() => navigate('/attendance')} />
+            <StatCard title="Hours Worked"        value={`${c.monthTotalHours ?? 0} hrs`}  icon={Clock}         color="primary" subText="Accumulated this month" onClick={() => navigate('/attendance')} />
+            <StatCard title="Pending Leaves"      value={c.leavesPending ?? 0}             icon={ClipboardList} color="warning" subText="Awaiting approval" onClick={() => navigate('/leaves?status=Pending')} />
+            <StatCard title="Approved Leaves"     value={c.leavesApproved ?? 0}            icon={FileSpreadsheet} color="info" subText={`${c.leavesRejected ?? 0} rejected this year`} onClick={() => navigate('/leaves')} />
           </div>
 
           {/* Interactive Console Grid */}

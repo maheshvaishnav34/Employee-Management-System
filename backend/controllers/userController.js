@@ -46,6 +46,14 @@ const addUser = async (req, res, next) => {
       });
     }
 
+    const cleanPhone = phone !== undefined && phone !== null ? String(phone).trim() : '';
+    if (cleanPhone && !/^\d{10}$/.test(cleanPhone)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Phone number must contain digits only (0–9) and be exactly 10 digits.',
+      });
+    }
+
     // Password length check
     if (password.length < 6) {
       return res.status(400).json({

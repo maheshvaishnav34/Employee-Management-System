@@ -3,8 +3,49 @@ const Attendance = require('../models/Attendance');
 const LeaveRequest = require('../models/LeaveRequest');
 const AttendanceRegularization = require('../models/AttendanceRegularization');
 const Task = require('../models/Task');
+const ChatMessage = require('../models/ChatMessage');
+const User = require('../models/User');
 const { getMidnightDate } = require('../utils/attendanceHelper');
 const { resolveLinkedEmployee, resolveManagerContext } = require('../utils/orgHelper');
+
+// Active SSE client senders keyed by userId string
+const sseClients = new Map();
+
+const registerSseClient = (userId, sendFn) => {
+  const key = String(userId);
+  if (!sseClients.has(key)) {
+    sseClients.set(key, new Set());
+  }
+  sseClients.get(key).add(sendFn);
+};
+
+const unregisterSseClient = (userId, sendFn) => {
+  const key = String(userId);
+  const clients = sseClients.get(key);
+  if (!clients) return;
+  clients.delete(sendFn);
+  if (clients.size === 0) {
+    sseClients.delete(key);
+  }
+};
+
+const pushNotificationToUser = async (userId) => {
+  const key = String(userId);
+  const clients = sseClients.get(key);
+  if (!clients || clients.size === 0) return;
+
+  const user = await User.findById(userId).select('-password').lean();
+  if (!user) return;
+
+  const payload = await buildNotificationPayload(user);
+  for (const sendFn of clients) {
+    try {
+      sendFn('notification', payload);
+    } catch (err) {
+      console.error('[SSE] Push error:', err.message);
+    }
+  }
+};
 
 const buildCelebrations = (employeeList, now) => {
   const todayMonth = now.getMonth() + 1;
@@ -71,6 +112,8 @@ const buildNotificationPayload = async (user) => {
     reviewTasks: 0,
     reviewTaskList: [],
     myTaskAlerts: [],
+    unreadChatCount: 0,
+    unreadChatMessages: [],
     attendanceRate: 0,
     todayPresent: 0,
     todayAbsent: 0,
@@ -83,10 +126,33 @@ const buildNotificationPayload = async (user) => {
 
   if (!user) return emptyPayload;
 
+  const [unreadChatCount, unreadChatMessages] = await Promise.all([
+    ChatMessage.countDocuments({
+      recipient: user._id,
+      isRead: false,
+      isGlobalChannel: false,
+    }),
+    ChatMessage.find({
+      recipient: user._id,
+      isRead: false,
+      isGlobalChannel: false,
+    })
+      .populate('sender', 'username email role')
+      .sort({ createdAt: -1 })
+      .limit(5)
+      .lean(),
+  ]);
+
+  const basePayload = {
+    ...emptyPayload,
+    unreadChatCount,
+    unreadChatMessages,
+  };
+
   // ── 1. EMPLOYEE: Strictly own leaves, own corrections, own task updates ONLY ──
   if (role === 'employee') {
     const emp = await resolveLinkedEmployee(user);
-    if (!emp) return emptyPayload;
+    if (!emp) return basePayload;
 
     const [empLeaves, empPendingLeaveCount, empRegs, empPendingRegCount, empTasks] = await Promise.all([
       LeaveRequest.find({ employee: emp._id })
@@ -119,7 +185,7 @@ const buildNotificationPayload = async (user) => {
     );
 
     return {
-      ...emptyPayload,
+      ...basePayload,
       scope: 'employee',
       pendingLeaves: empPendingLeaveCount,
       pendingLeaveList: empLeaves,
@@ -205,7 +271,7 @@ const buildNotificationPayload = async (user) => {
     const { upcomingBirthdays, workAnniversaries } = buildCelebrations(deptEmployees, now);
 
     return {
-      ...emptyPayload,
+      ...basePayload,
       scope: 'manager',
       pendingLeaves,
       pendingLeaveList,
@@ -299,7 +365,7 @@ const buildNotificationPayload = async (user) => {
   const { upcomingBirthdays, workAnniversaries } = buildCelebrations(allEmployees, now);
 
   return {
-    ...emptyPayload,
+    ...basePayload,
     scope: role,
     pendingLeaves,
     pendingLeaveList,
@@ -344,6 +410,8 @@ const streamNotifications = async (req, res) => {
     res.write(`data: ${JSON.stringify(data)}\n\n`);
   };
 
+  registerSseClient(req.user._id, send);
+
   try {
     const payload = await buildNotificationPayload(req.user);
     send('notification', payload);
@@ -368,6 +436,7 @@ const streamNotifications = async (req, res) => {
 
   let serverlessTimer = null;
   const cleanup = () => {
+    unregisterSseClient(req.user._id, send);
     clearInterval(heartbeat);
     clearInterval(dataInterval);
     if (serverlessTimer) clearTimeout(serverlessTimer);
@@ -383,4 +452,4 @@ const streamNotifications = async (req, res) => {
   req.on('close', cleanup);
 };
 
-module.exports = { getNotificationData, streamNotifications };
+module.exports = { getNotificationData, streamNotifications, pushNotificationToUser };

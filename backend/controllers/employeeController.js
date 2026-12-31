@@ -111,6 +111,15 @@ const createEmployee = async (req, res, next) => {
       role, // System Role selected during registration
     } = req.body;
 
+    // Validate 10-digit numeric-only phone if provided
+    const cleanPhone = phone !== undefined && phone !== null ? String(phone).trim() : '';
+    if (cleanPhone && !/^\d{10}$/.test(cleanPhone)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Phone number must contain digits only (0–9) and be exactly 10 digits.',
+      });
+    }
+
     // Check if Employee ID already exists
     const empIdExists = await Employee.findOne({ employeeId });
     if (empIdExists) {
@@ -182,6 +191,17 @@ const updateEmployee = async (req, res, next) => {
     const originalEmail = employee.email;
     const originalDeptId = employee.department ? String(employee.department) : '';
     const updateData = { ...req.body };
+
+    if (updateData.phone !== undefined) {
+      const cleanPhone = String(updateData.phone || '').trim();
+      if (cleanPhone && !/^\d{10}$/.test(cleanPhone)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Phone number must contain digits only (0–9) and be exactly 10 digits.',
+        });
+      }
+      updateData.phone = cleanPhone;
+    }
 
     if (updateData.designation) {
       updateData.designation = await ensureDesignationExists(updateData.designation);
@@ -347,6 +367,31 @@ const updateMyProfile = async (req, res, next) => {
     allowedFields.forEach((field) => {
       if (req.body[field] !== undefined) updates[field] = req.body[field];
     });
+
+    if (updates.phone !== undefined) {
+      const cleanPhone = String(updates.phone || '').trim();
+      if (cleanPhone && !/^\d{10}$/.test(cleanPhone)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Phone number must contain digits only (0–9) and be exactly 10 digits.',
+        });
+      }
+      updates.phone = cleanPhone;
+    }
+
+    if (updates.emergencyContact && updates.emergencyContact.phone !== undefined) {
+      const cleanEmergencyPhone = String(updates.emergencyContact.phone || '').trim();
+      if (cleanEmergencyPhone && !/^\d{10}$/.test(cleanEmergencyPhone)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Emergency contact phone must contain digits only (0–9) and be exactly 10 digits.',
+        });
+      }
+      updates.emergencyContact = {
+        ...updates.emergencyContact,
+        phone: cleanEmergencyPhone,
+      };
+    }
 
     // Handle email update if provided
     if (req.body.email && req.body.email.trim()) {

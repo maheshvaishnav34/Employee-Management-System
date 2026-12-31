@@ -194,11 +194,20 @@ const getDashboardStats = async (req, res, next) => {
 
       // ── 8b. Gender Distribution ───────────────────────────────────────────
       const genderRaw = await Employee.aggregate([
-        { $match: { status: 'Active' } },
         { $group: { _id: '$gender', count: { $sum: 1 } } },
-        { $sort: { count: -1 } },
       ]);
-      const genderDistribution = genderRaw.map(g => ({ name: g._id || 'Unknown', count: g.count }));
+      const genderTotals = {};
+      for (const g of genderRaw) {
+        const raw = String(g._id || '').trim().toLowerCase();
+        const label =
+          raw === 'male' ? 'Male' :
+          raw === 'female' ? 'Female' :
+          raw === 'other' ? 'Other' : 'Not Specified';
+        genderTotals[label] = (genderTotals[label] || 0) + g.count;
+      }
+      const genderDistribution = Object.entries(genderTotals)
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count);
 
       // ── 8c. Headcount Trend (last 6 months joining dates) ─────────────────
       const headcountTrend = [];

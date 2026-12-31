@@ -21,8 +21,18 @@ const ChatMessageSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isRead: {
+      type: Boolean,
+      default: false,
+    },
+    readAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true }
 );
+
+ChatMessageSchema.index({ recipient: 1, isRead: 1, createdAt: -1 });
 
 module.exports = mongoose.model('ChatMessage', ChatMessageSchema);

@@ -1,6 +1,6 @@
 import React from 'react';
 
-const StatCard = ({ title, value, icon: Icon, color = 'primary', subText }) => {
+const StatCard = ({ title, value, icon: Icon, color = 'primary', subText, onClick }) => {
   // Color maps matching Kuber theme styles
   const colorMap = {
     primary: {
@@ -40,6 +40,15 @@ const StatCard = ({ title, value, icon: Icon, color = 'primary', subText }) => {
   return (
     <div
       className="card"
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={onClick ? (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onClick();
+        }
+      } : undefined}
       style={{
         display: 'flex',
         justifyContent: 'space-between',
@@ -48,7 +57,9 @@ const StatCard = ({ title, value, icon: Icon, color = 'primary', subText }) => {
         borderRadius: '14px',
         border: '1px solid var(--border-color)',
         background: 'var(--bg-card)',
-        boxShadow: 'var(--shadow-sm)'
+        boxShadow: 'var(--shadow-sm)',
+        cursor: onClick ? 'pointer' : 'default',
+        transition: 'transform 0.15s ease, box-shadow 0.15s ease',
       }}
     >
       {/* Metrics Section */}

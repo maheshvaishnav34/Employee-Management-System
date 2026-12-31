@@ -6,9 +6,10 @@ const GenderChart = ({ data = [] }) => {
   const total = data.reduce((s, d) => s + d.count, 0);
 
   const colors = {
-    Male:   { color: '#6777ef', bg: 'rgba(103,119,239,0.12)', emoji: '👨' },
-    Female: { color: '#e91e8c', bg: 'rgba(233,30,140,0.1)',   emoji: '👩' },
-    Other:  { color: '#00bcd4', bg: 'rgba(0,188,212,0.1)',    emoji: '🧑' },
+    Male:            { color: '#6777ef', bg: 'rgba(103,119,239,0.12)', emoji: '👨' },
+    Female:          { color: '#e91e8c', bg: 'rgba(233,30,140,0.1)',   emoji: '👩' },
+    Other:           { color: '#00bcd4', bg: 'rgba(0,188,212,0.1)',    emoji: '🧑' },
+    'Not Specified': { color: '#94a3b8', bg: 'rgba(148,163,184,0.12)', emoji: '👤' },
   };
 
   // Build segments for CSS conic-gradient donut
@@ -75,7 +76,7 @@ const GenderChart = ({ data = [] }) => {
                   fontSize: '0.72rem', padding: '0.1rem 0.4rem',
                   borderRadius: '6px', background: s.bg, color: s.color, fontWeight: 700,
                 }}>
-                  {s.pct.toFixed(0)}%
+                  {Number.isInteger(s.pct) ? s.pct : s.pct.toFixed(1)}%
                 </span>
               </div>
             ))}

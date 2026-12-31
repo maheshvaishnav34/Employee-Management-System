@@ -126,6 +126,19 @@ const Tasks = () => {
 
   // Detail & Lifecycle Modal
   const [detailTask, setDetailTask] = useState(null);
+  const [taskScope, setTaskScope] = useState('all');
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      return localStorage.getItem('ems_tasks_view_mode') || 'list';
+    } catch {
+      return 'list';
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('ems_tasks_view_mode', viewMode);
+    } catch {}
+  }, [viewMode]);
   const [detailError, setDetailError] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [progressDraft, setProgressDraft] = useState(0);
@@ -145,10 +158,11 @@ const Tasks = () => {
     setDetailTask((prev) => (prev && prev._id === updatedTask._id ? updatedTask : prev));
   };
 
-  const fetchTasks = async (forceSpinner = false) => {
+  const fetchTasks = async (forceSpinner = false, scopeOverride = taskScope) => {
     try {
       if (forceSpinner || !tasks.length) setLoading(true);
-      const res = await api.get('/tasks');
+      const qs = isHRPlus && scopeOverride === 'my' ? '?scope=my' : '';
+      const res = await api.get(`/tasks${qs}`);
       if (res.success) {
         const unique = [];
         const seen = new Set();
@@ -474,11 +488,90 @@ const Tasks = () => {
               : 'Employee Dashboard: track assigned tasks (0–90%), report blockers, and submit for manager review'}
           </p>
         </div>
-        {isHRPlus && (
-          <button onClick={handleOpenAdd} className="btn btn-primary" style={{ marginLeft: 'auto' }}>
-            <Plus size={18} /> Assign Task
-          </button>
-        )}
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          {isHRPlus && (
+            <div style={{
+              display: 'inline-flex',
+              background: 'var(--bg-secondary)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '10px',
+              padding: '0.2rem',
+              gap: '0.2rem',
+            }}>
+              {[
+                { id: 'all', label: 'Team / All' },
+                { id: 'my', label: 'My Tasks' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setTaskScope(opt.id);
+                    fetchTasks(true, opt.id);
+                  }}
+                  style={{
+                    padding: '0.38rem 0.75rem',
+                    borderRadius: '7px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '0.78rem',
+                    fontWeight: 600,
+                    background: taskScope === opt.id ? 'var(--primary-accent)' : 'transparent',
+                    color: taskScope === opt.id ? '#fff' : 'var(--text-secondary)',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <div style={{
+            display: 'inline-flex',
+            background: 'var(--bg-secondary)',
+            border: '1px solid var(--border-color)',
+            borderRadius: '10px',
+            padding: '0.2rem',
+            gap: '0.2rem',
+          }}>
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              style={{
+                padding: '0.38rem 0.75rem',
+                borderRadius: '7px',
+                border: 'none',
+                cursor: 'pointer',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                background: viewMode === 'list' ? 'var(--primary-accent)' : 'transparent',
+                color: viewMode === 'list' ? '#fff' : 'var(--text-secondary)',
+              }}
+            >
+              List View
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('board')}
+              style={{
+                padding: '0.38rem 0.75rem',
+                borderRadius: '7px',
+                border: 'none',
+                cursor: 'pointer',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                background: viewMode === 'board' ? 'var(--primary-accent)' : 'transparent',
+                color: viewMode === 'board' ? '#fff' : 'var(--text-secondary)',
+              }}
+            >
+              Board View
+            </button>
+          </div>
+          {isHRPlus && (
+            <button onClick={handleOpenAdd} className="btn btn-primary">
+              <Plus size={18} /> Assign Task
+            </button>
+          )}
+        </div>
       </div>
 
       {error && (
@@ -513,14 +606,14 @@ const Tasks = () => {
       {/* KPI Summary Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '0.8rem', marginBottom: '1.25rem' }}>
         {[
-          { label: isHRPlus ? 'Total Tasks' : 'My Total Tasks', value: counts.All, color: 'var(--primary-accent)', onClick: () => { setFilterStatus('All'); setFilterDueDate(''); } },
-          { label: 'Assigned', value: counts.Assigned || 0, color: '#64748b', onClick: () => { setFilterStatus('Assigned'); setFilterDueDate(''); } },
-          { label: 'In Progress', value: counts['In Progress'] || 0, color: '#2563eb', onClick: () => { setFilterStatus('In Progress'); setFilterDueDate(''); } },
-          { label: 'On Hold', value: counts['On Hold'] || 0, color: '#f59e0b', onClick: () => { setFilterStatus('On Hold'); setFilterDueDate(''); } },
-          { label: 'Blocked', value: counts.Blocked || 0, color: '#ef4444', onClick: () => { setFilterStatus('Blocked'); setFilterDueDate(''); } },
-          { label: 'Ready for Review', value: counts['Ready for Review'] || 0, color: '#8b5cf6', onClick: () => { setFilterStatus('Ready for Review'); setFilterDueDate(''); } },
-          { label: 'Completed', value: counts.Completed || 0, color: '#10b981', onClick: () => { setFilterStatus('Completed'); setFilterDueDate(''); } },
-          ...(isHRPlus ? [{ label: 'Overdue', value: counts.overdue || 0, color: '#dc2626', onClick: () => { setFilterStatus('All'); setFilterDueDate('overdue'); } }] : []),
+          { label: isHRPlus ? 'Total Tasks' : 'My Total Tasks', value: counts.All, color: 'var(--primary-accent)', active: filterStatus === 'All' && !filterDueDate, onClick: () => { setFilterStatus('All'); setFilterDueDate(''); } },
+          { label: 'Assigned', value: counts.Assigned || 0, color: '#64748b', active: filterStatus === 'Assigned' && !filterDueDate, onClick: () => { setFilterStatus('Assigned'); setFilterDueDate(''); } },
+          { label: 'In Progress', value: counts['In Progress'] || 0, color: '#2563eb', active: filterStatus === 'In Progress' && !filterDueDate, onClick: () => { setFilterStatus('In Progress'); setFilterDueDate(''); } },
+          { label: 'On Hold', value: counts['On Hold'] || 0, color: '#f59e0b', active: filterStatus === 'On Hold' && !filterDueDate, onClick: () => { setFilterStatus('On Hold'); setFilterDueDate(''); } },
+          { label: 'Blocked', value: counts.Blocked || 0, color: '#ef4444', active: filterStatus === 'Blocked' && !filterDueDate, onClick: () => { setFilterStatus('Blocked'); setFilterDueDate(''); } },
+          { label: 'Ready for Review', value: counts['Ready for Review'] || 0, color: '#8b5cf6', active: filterStatus === 'Ready for Review' && !filterDueDate, onClick: () => { setFilterStatus('Ready for Review'); setFilterDueDate(''); } },
+          { label: 'Completed', value: counts.Completed || 0, color: '#10b981', active: filterStatus === 'Completed' && !filterDueDate, onClick: () => { setFilterStatus('Completed'); setFilterDueDate(''); } },
+          { label: 'Overdue', value: counts.overdue || 0, color: '#dc2626', active: filterDueDate === 'overdue', onClick: () => { setFilterStatus('All'); setFilterDueDate('overdue'); } },
         ].map((s) => (
           <div
             key={s.label}
@@ -530,6 +623,8 @@ const Tasks = () => {
               textAlign: 'center',
               padding: '0.95rem 0.65rem',
               cursor: 'pointer',
+              border: s.active ? `2px solid ${s.color}` : undefined,
+              boxShadow: s.active ? `0 0 0 3px ${s.color}20` : undefined,
             }}
           >
             <div style={{ fontSize: '1.55rem', fontWeight: 800, color: s.color }}>{s.value}</div>
@@ -701,6 +796,92 @@ const Tasks = () => {
         <div className="card" style={{ textAlign: 'center', padding: '3rem' }}>
           <ClipboardList size={48} style={{ color: 'var(--text-secondary)', marginBottom: '1rem' }} />
           <p style={{ color: 'var(--text-secondary)', margin: 0 }}>No tasks match the selected filters</p>
+        </div>
+      ) : viewMode === 'board' ? (
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+          gap: '0.9rem',
+          alignItems: 'start',
+        }}>
+          {LIFECYCLE_TABS.slice(1).map((colStatus) => {
+            const colTasks = filteredTasks.filter((t) => normalizeStatus(t.status) === colStatus);
+            const colMeta = STATUS_META[colStatus] || STATUS_META.Assigned;
+            return (
+              <div
+                key={colStatus}
+                className="card"
+                style={{
+                  padding: '0.85rem',
+                  background: 'var(--bg-secondary)',
+                  borderTop: `3px solid ${colMeta.color}`,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                  <span style={{ fontSize: '0.82rem', fontWeight: 800, color: colMeta.color }}>{colStatus}</span>
+                  <span style={{
+                    fontSize: '0.72rem', fontWeight: 700, padding: '0.12rem 0.5rem',
+                    borderRadius: '999px', background: colMeta.bg, color: colMeta.color,
+                  }}>
+                    {colTasks.length}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                  {colTasks.length === 0 ? (
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textAlign: 'center', padding: '1rem 0.5rem' }}>
+                      No tasks
+                    </div>
+                  ) : (
+                    colTasks.map((task) => {
+                      const pColor = PRIORITY_COLORS[task.priority] || PRIORITY_COLORS.Medium;
+                      const overdue = isTaskOverdue(task);
+                      return (
+                        <div
+                          key={task._id}
+                          onClick={() => openDetailModal(task)}
+                          style={{
+                            padding: '0.75rem',
+                            borderRadius: '10px',
+                            background: 'var(--bg-card)',
+                            border: '1px solid var(--border-color)',
+                            borderLeft: `3px solid ${pColor.color}`,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem', marginBottom: '0.3rem' }}>
+                            <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                              {task.taskCode || 'TASK'}
+                            </span>
+                            <span style={{ fontSize: '0.65rem', fontWeight: 700, color: pColor.color }}>
+                              {task.priority}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '0.84rem', fontWeight: 700, marginBottom: '0.35rem' }}>
+                            {task.title}
+                          </div>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '0.45rem' }}>
+                            {task.assignedTo?.firstName ? `${task.assignedTo.firstName} ${task.assignedTo.lastName || ''}`.trim() : 'Unassigned'}
+                            {task.dueDate && (
+                              <span style={{ color: overdue ? '#ef4444' : undefined }}>
+                                {' · '}Due {new Date(task.dueDate).toLocaleDateString('en-IN')}
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ height: '5px', borderRadius: '999px', background: 'var(--border-color)', overflow: 'hidden' }}>
+                            <div style={{
+                              width: `${Math.min(100, Math.max(0, task.progress || 0))}%`,
+                              height: '100%',
+                              background: colMeta.color,
+                            }} />
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
@@ -1070,17 +1251,71 @@ const Tasks = () => {
 
                     {dStatus === 'In Progress' && (
                       <div style={{ marginBottom: '0.9rem' }}>
-                        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                          <input
-                            type="range"
-                            min={0}
-                            max={90}
-                            step={5}
-                            value={progressDraft}
-                            onChange={(e) => setProgressDraft(Number(e.target.value))}
-                            style={{ flex: 1, minWidth: '160px' }}
-                          />
-                          <strong style={{ minWidth: '40px', fontSize: '0.88rem' }}>{progressDraft}%</strong>
+                        <div style={{ display: 'flex', gap: '0.85rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                          <div style={{ flex: 1, minWidth: '210px', position: 'relative', padding: '0.5rem 0' }}>
+                            {/* Background & Active Track */}
+                            <div style={{
+                              position: 'absolute',
+                              top: '50%',
+                              left: '10px',
+                              right: '10px',
+                              height: '4px',
+                              transform: 'translateY(-50%)',
+                              background: 'var(--border-color)',
+                              borderRadius: '999px',
+                              zIndex: 0,
+                            }}>
+                              <div style={{
+                                width: `${(progressDraft / 90) * 100}%`,
+                                height: '100%',
+                                background: 'var(--primary-accent)',
+                                borderRadius: '999px',
+                                transition: 'width 0.2s ease',
+                              }} />
+                            </div>
+                            {/* Milestone Points */}
+                            <div style={{ position: 'relative', zIndex: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              {[0, 25, 50, 75, 90].map((pt) => {
+                                const reached = progressDraft >= pt;
+                                const isSelected = progressDraft === pt;
+                                return (
+                                  <button
+                                    key={pt}
+                                    type="button"
+                                    onClick={() => setProgressDraft(pt)}
+                                    title={`Set progress to ${pt}%`}
+                                    style={{
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                      alignItems: 'center',
+                                      gap: '0.25rem',
+                                      background: 'transparent',
+                                      border: 'none',
+                                      cursor: 'pointer',
+                                      padding: 0,
+                                    }}
+                                  >
+                                    <span style={{
+                                      width: isSelected ? '18px' : '14px',
+                                      height: isSelected ? '18px' : '14px',
+                                      borderRadius: '50%',
+                                      background: reached ? 'var(--primary-accent)' : 'var(--bg-secondary)',
+                                      border: `2px solid ${reached ? 'var(--primary-accent)' : 'var(--border-color)'}`,
+                                      boxShadow: isSelected ? '0 0 0 3px rgba(103,119,239,0.22)' : 'none',
+                                      transition: 'all 0.15s ease',
+                                    }} />
+                                    <span style={{
+                                      fontSize: '0.7rem',
+                                      fontWeight: isSelected ? 800 : 600,
+                                      color: isSelected ? 'var(--primary-accent)' : 'var(--text-secondary)',
+                                    }}>
+                                      {pt}%
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
                           <button
                             type="button"
                             className="btn btn-secondary"
@@ -1091,8 +1326,8 @@ const Tasks = () => {
                             Save Progress
                           </button>
                         </div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.3rem' }}>
-                          Employees can update progress from 0% to 90%. Submit for Manager Review to reach 100%.
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.35rem' }}>
+                          Employees can update progress in points from 0% to 90%. Submit for Manager Review to reach 100%.
                         </div>
                       </div>
                     )}

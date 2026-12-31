@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import useRealtimeNotifications from '../hooks/useRealtimeNotifications';
 import {
   LayoutGrid,
   Users,
@@ -67,6 +68,8 @@ const MENU_COLORS = {
 
 const Sidebar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
   const { user, logout } = useAuth();
+  const { data: notifData } = useRealtimeNotifications(user);
+  const unreadChatCount = notifData?.unreadChatCount || 0;
   const location = useLocation();
 
   const isReportsActive = location.pathname.startsWith('/reports');
@@ -325,6 +328,24 @@ const Sidebar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                       }}
                     />
                     {!collapsed && <span>{item.label}</span>}
+                    {!collapsed && item.path === '/chat' && unreadChatCount > 0 && (
+                      <span style={{
+                        marginLeft: 'auto',
+                        fontSize: '0.68rem',
+                        fontWeight: 800,
+                        minWidth: '20px',
+                        height: '20px',
+                        padding: '0 6px',
+                        borderRadius: '999px',
+                        background: '#ec4899',
+                        color: '#fff',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}>
+                        {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                      </span>
+                    )}
                     {!collapsed && item.path === '/admin' && (
                       <span style={{
                         marginLeft: 'auto',

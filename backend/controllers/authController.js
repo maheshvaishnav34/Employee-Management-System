@@ -73,6 +73,14 @@ const registerUser = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Please fill in all required fields' });
     }
 
+    const cleanPhone = phone !== undefined && phone !== null ? String(phone).trim() : '';
+    if (cleanPhone && !/^\d{10}$/.test(cleanPhone)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Phone number must contain digits only (0–9) and be exactly 10 digits.',
+      });
+    }
+
     // Check if email already exists in users or employees
     const userExists = await User.findOne({ email });
     const empExists = await Employee.findOne({ email });

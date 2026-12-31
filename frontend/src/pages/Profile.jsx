@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../utils/api';
+import { sanitizePhone10, isValidPhone10, PHONE_10_ERROR } from '../utils/phoneValidation';
 import { useAuth } from '../context/AuthContext';
 import {
   User, Mail, Phone, Calendar, Building2, Briefcase,
@@ -232,6 +233,14 @@ const Profile = () => {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (form.phone && !isValidPhone10(form.phone)) {
+      setError(PHONE_10_ERROR);
+      return;
+    }
+    if (form.emergencyContact?.phone && !isValidPhone10(form.emergencyContact.phone)) {
+      setError(`Emergency contact: ${PHONE_10_ERROR}`);
+      return;
+    }
     try {
       setSaving(true);
       setError('');
@@ -1096,10 +1105,15 @@ const Profile = () => {
                             <Phone size={14} color="#10b981" /> Contact Phone Number *
                           </label>
                           <input
-                            type="text" className="form-control"
+                            type="tel"
+                            inputMode="numeric"
+                            maxLength={10}
+                            pattern="[0-9]{10}"
+                            title="Enter a valid 10-digit phone number (numbers only)"
+                            className="form-control"
                             value={form.phone}
-                            onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                            placeholder="e.g. +1 555-0199"
+                            onChange={(e) => setForm({ ...form, phone: sanitizePhone10(e.target.value) })}
+                            placeholder="e.g. 9876543210"
                             required
                           />
                         </div>
@@ -1650,10 +1664,15 @@ const Profile = () => {
                         <div className="form-group">
                           <label style={{ fontWeight: 700, fontSize: '0.82rem' }}>Emergency Phone *</label>
                           <input
-                            type="text" className="form-control"
+                            type="tel"
+                            inputMode="numeric"
+                            maxLength={10}
+                            pattern="[0-9]{10}"
+                            title="Enter a valid 10-digit phone number (numbers only)"
+                            className="form-control"
                             value={form.emergencyContact.phone}
-                            onChange={(e) => setForm({ ...form, emergencyContact: { ...form.emergencyContact, phone: e.target.value } })}
-                            placeholder="e.g. +1 555-0199"
+                            onChange={(e) => setForm({ ...form, emergencyContact: { ...form.emergencyContact, phone: sanitizePhone10(e.target.value) } })}
+                            placeholder="e.g. 9876543210"
                             required
                           />
                         </div>

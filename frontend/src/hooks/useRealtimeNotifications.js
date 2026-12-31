@@ -24,6 +24,8 @@ const INITIAL_NOTIF_DATA = {
   reviewTasks: 0,
   reviewTaskList: [],
   myTaskAlerts: [],
+  unreadChatCount: 0,
+  unreadChatMessages: [],
   attendanceRate: 0,
   todayPresent: 0,
   todayAbsent: 0,
@@ -59,6 +61,7 @@ const useRealtimeNotifications = (user) => {
       (incoming.pendingCorrections || 0) +
       (incoming.blockedTasks || 0) +
       (incoming.reviewTasks || 0) +
+      (incoming.unreadChatCount || 0) +
       (incoming.myTaskAlerts?.length || 0);
 
     if (prevActionCount.current !== 0 && totalActionable > prevActionCount.current) {

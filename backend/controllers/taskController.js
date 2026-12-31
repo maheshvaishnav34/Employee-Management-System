@@ -59,7 +59,7 @@ const logTaskAudit = async (user, action, targetId, details) => {
 
 const buildTaskFilterQuery = async (req, forcedScope = null) => {
   const query = {};
-  const scope = forcedScope || req.user.role;
+  const scope = forcedScope || (req.query.scope === 'my' ? 'employee' : req.user.role);
 
   if (scope === 'employee') {
     const emp = await resolveLinkedEmployee(req.user);

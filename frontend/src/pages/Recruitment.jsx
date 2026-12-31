@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../utils/api';
+import { sanitizePhone10, isValidPhone10, PHONE_10_ERROR } from '../utils/phoneValidation';
 import { useAuth } from '../context/AuthContext';
 import { Users, Plus, Calendar, Check, X, AlertCircle, FileText, RefreshCw } from 'lucide-react';
 
@@ -52,8 +53,7 @@ const Recruitment = () => {
   const handleInputChange = (e) => {
     const { name, value } = e.target;
     if (name === 'phone') {
-      const digitsOnly = value.replace(/\D/g, '').slice(0, 10);
-      setFormData({ ...formData, phone: digitsOnly });
+      setFormData({ ...formData, phone: sanitizePhone10(value) });
       return;
     }
     setFormData({ ...formData, [name]: value });
@@ -65,8 +65,8 @@ const Recruitment = () => {
       setError('Please fill in all required fields');
       return;
     }
-    if (formData.phone && !/^\d{10}$/.test(formData.phone)) {
-      setError('Phone number must contain digits only (0–9) and be exactly 10 digits.');
+    if (formData.phone && !isValidPhone10(formData.phone)) {
+      setError(PHONE_10_ERROR);
       return;
     }
 

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../utils/api';
+import { sanitizePhone10, isValidPhone10, PHONE_10_ERROR } from '../utils/phoneValidation';
 import { useAuth } from '../context/AuthContext';
 import {
   Plus, Edit2, Trash2, Eye, Search, X, AlertCircle, Save,
@@ -763,6 +764,10 @@ const Employees = () => {
       setFormError('Please select a department');
       return;
     }
+    if (formData.phone && !isValidPhone10(formData.phone)) {
+      setFormError(PHONE_10_ERROR);
+      return;
+    }
 
     try {
       setFormError('');
@@ -1142,12 +1147,22 @@ const Employees = () => {
                         />
                       </div>
                       <div className="form-group">
-                        <label>Phone Number</label>
+                        <label>Phone Number (10 digits, numbers only)</label>
                         <input
-                          type="text"
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={10}
+                          pattern="[0-9]{10}"
+                          title="Enter a valid 10-digit phone number (numbers only)"
                           className="form-control"
+                          placeholder="e.g. 9876543210"
                           value={formData.phone}
-                          onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                          onChange={(e) =>
+                            setFormData({
+                              ...formData,
+                              phone: sanitizePhone10(e.target.value),
+                            })
+                          }
                         />
                       </div>
                     </div>

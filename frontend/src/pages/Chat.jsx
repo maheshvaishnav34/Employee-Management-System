@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -12,6 +13,7 @@ let cachedChatContacts = null;
 
 const Chat = () => {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [contacts, setContacts] = useState(() => {
     if (cachedChatContacts) return cachedChatContacts;
     try {
@@ -57,7 +59,14 @@ const Chat = () => {
         ? '?isGlobal=true' 
         : `?recipientId=${contact.id}`;
       const res = await api.get(`/chat/messages${qs}`);
-      if (res.success) setMessages(res.messages);
+      if (res.success) {
+        setMessages(res.messages);
+        if (!contact.isGlobal) {
+          setContacts((prev) =>
+            prev.map((c) => (c._id === contact.id ? { ...c, unreadCount: 0 } : c))
+          );
+        }
+      }
     } catch (e) {
       console.error('Error loading chat messages:', e);
     }
@@ -68,6 +77,21 @@ const Chat = () => {
     fetchContacts();
   }, []);
 
+  // Auto-open contact thread when navigated from notification (?userId=...)
+  useEffect(() => {
+    const targetUserId = searchParams.get('userId');
+    if (!targetUserId || !contacts.length) return;
+    const target = contacts.find((c) => String(c._id) === String(targetUserId));
+    if (target) {
+      const contactName = target.employee
+        ? `${target.employee.firstName} ${target.employee.lastName}`
+        : target.username;
+      setActiveContact({ id: target._id, name: contactName, isGlobal: false });
+      setShowMobileChat(true);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, contacts, setSearchParams]);
+
   // Poll messages every 4 seconds
   useEffect(() => {
     setLoadingMessages(true);
@@ -75,6 +99,7 @@ const Chat = () => {
 
     const interval = setInterval(() => {
       fetchMessages(activeContact);
+      fetchContacts();
     }, 4000);
 
     return () => clearInterval(interval);
@@ -243,6 +268,24 @@ const Chat = () => {
                         {c.role}
                       </div>
                     </div>
+                    {c.unreadCount > 0 && !isActive && (
+                      <span style={{
+                        background: '#ec4899',
+                        color: '#fff',
+                        borderRadius: '999px',
+                        minWidth: '20px',
+                        height: '20px',
+                        padding: '0 6px',
+                        fontSize: '0.68rem',
+                        fontWeight: 800,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}>
+                        {c.unreadCount > 99 ? '99+' : c.unreadCount}
+                      </span>
+                    )}
                   </div>
                 );
               })
