@@ -1332,9 +1332,53 @@ const Tasks = () => {
                       </div>
                     )}
 
+                    {/* Sub-Tasks Checklist */}
+                    {Array.isArray(detailTask.subtasks) && detailTask.subtasks.length > 0 && (
+                      <div style={{ marginBottom: '0.9rem', padding: '0.75rem', borderRadius: '10px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', fontSize: '0.8rem', fontWeight: 700 }}>
+                          <span>Sub-Tasks ({detailTask.subtasks.filter((s) => s.completed).length}/{detailTask.subtasks.length})</span>
+                          <span style={{ color: 'var(--primary-accent)' }}>{Math.round(100 / detailTask.subtasks.length)}% each</span>
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                          {detailTask.subtasks.map((sub) => (
+                            <label
+                              key={sub._id}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '0.55rem',
+                                fontSize: '0.82rem',
+                                cursor: actionBusy || dStatus === 'Completed' ? 'default' : 'pointer',
+                                textDecoration: sub.completed ? 'line-through' : 'none',
+                                color: sub.completed ? 'var(--text-secondary)' : 'var(--text-primary)',
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={Boolean(sub.completed)}
+                                disabled={actionBusy || dStatus === 'Completed'}
+                                onChange={() => handleLifecycleAction(detailTask._id, 'toggle_subtask', { subtaskId: sub._id })}
+                              />
+                              <span style={{ flex: 1 }}>{sub.title}</span>
+                              <span style={{ fontSize: '0.72rem', fontWeight: 700, color: sub.completed ? '#10b981' : 'var(--text-secondary)' }}>
+                                {sub.completed ? `+${Math.round(100 / detailTask.subtasks.length)}%` : `${Math.round(100 / detailTask.subtasks.length)}%`}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Action Buttons */}
+                    {(() => {
+                      const myEmpId = String(user?.employee?._id || user?.employee || '');
+                      const assignedEmpId = String(detailTask.assignedTo?._id || detailTask.assignedTo || '');
+                      const assignerId = String(detailTask.assignedBy?._id || detailTask.assignedBy || '');
+                      const isAssignedToMe = Boolean(myEmpId && assignedEmpId && myEmpId === assignedEmpId);
+                      const isAssigner = Boolean(user?._id && assignerId && String(user._id) === assignerId);
+                      return (
                     <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                      {dStatus === 'Assigned' && (
+                      {dStatus === 'Assigned' && isAssignedToMe && (
                         <button
                           type="button"
                           className="btn btn-primary"
@@ -1347,14 +1391,16 @@ const Tasks = () => {
 
                       {dStatus === 'In Progress' && (
                         <>
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            disabled={actionBusy}
-                            onClick={() => handleLifecycleAction(detailTask._id, 'hold')}
-                          >
-                            <Pause size={14} /> Put On Hold
-                          </button>
+                          {isAssignedToMe && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              disabled={actionBusy}
+                              onClick={() => handleLifecycleAction(detailTask._id, 'hold')}
+                            >
+                              <Pause size={14} /> Put On Hold
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="btn btn-secondary"
@@ -1364,28 +1410,32 @@ const Tasks = () => {
                           >
                             <ShieldAlert size={14} /> Report Blocker
                           </button>
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            style={{ background: '#8b5cf6', borderColor: '#8b5cf6' }}
-                            disabled={actionBusy || (detailTask.progress || 0) <= 0}
-                            onClick={() => handleLifecycleAction(detailTask._id, 'submit_review')}
-                          >
-                            <Send size={14} /> Submit for Review
-                          </button>
+                          {(isAssignedToMe || isAssigner) && (
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              style={{ background: '#8b5cf6', borderColor: '#8b5cf6' }}
+                              disabled={actionBusy || (detailTask.progress || 0) <= 0}
+                              onClick={() => handleLifecycleAction(detailTask._id, 'submit_review')}
+                            >
+                              <Send size={14} /> Submit for Review
+                            </button>
+                          )}
                         </>
                       )}
 
                       {dStatus === 'On Hold' && (
                         <>
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            disabled={actionBusy}
-                            onClick={() => handleLifecycleAction(detailTask._id, 'resume')}
-                          >
-                            <Play size={14} /> Resume Task
-                          </button>
+                          {isAssignedToMe && (
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              disabled={actionBusy}
+                              onClick={() => handleLifecycleAction(detailTask._id, 'resume')}
+                            >
+                              <Play size={14} /> Resume Task
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="btn btn-secondary"
@@ -1454,6 +1504,8 @@ const Tasks = () => {
                         </button>
                       )}
                     </div>
+                      );
+                    })()}
 
                     {blockerInputOpen && (
                       <div style={{ marginTop: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>

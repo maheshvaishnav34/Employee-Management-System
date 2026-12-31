@@ -65,13 +65,12 @@ const buildTaskFilterQuery = async (req, forcedScope = null) => {
     const emp = await resolveLinkedEmployee(req.user);
     if (!emp) return { empty: true, query };
     query.assignedTo = emp._id;
-  } else if (scope === 'manager' && req.user.role === 'manager') {
-    const ctx = await resolveManagerContext(req.user);
-    if (!ctx.mgrEmp) return { empty: true, query };
+  } else {
+    // Strict visibility: only the Assigning Manager (assignedBy) or Assigned Employee (assignedTo)
+    const emp = await resolveLinkedEmployee(req.user);
     query.$or = [
-      { assignedTo: { $in: ctx.employeeIds } },
       { assignedBy: req.user._id },
-      { reportingManager: ctx.mgrEmp._id },
+      ...(emp ? [{ assignedTo: emp._id }] : []),
     ];
   }
 
@@ -237,7 +236,7 @@ const getTaskActivity = async (req, res, next) => {
 // @access  Private (Admin, HR, Manager)
 const createTask = async (req, res, next) => {
   try {
-    const { title, description, assignedTo, department, reportingManager, startDate, dueDate, priority } = req.body;
+    const { title, description, assignedTo, department, reportingManager, startDate, dueDate, priority, subtasks } = req.body;
 
     if (!title || !title.trim() || !assignedTo) {
       return res.status(400).json({ success: false, message: 'Title and assignedTo are required' });
@@ -298,6 +297,13 @@ const createTask = async (req, res, next) => {
     const taskCode = await generateNextTaskCode();
     const actor = await getActorInfo(req.user);
 
+    const normalizedSubtasks = Array.isArray(subtasks)
+      ? subtasks
+          .map((s) => (typeof s === 'string' ? s.trim() : String(s?.title || '').trim()))
+          .filter(Boolean)
+          .map((t) => ({ title: t, completed: false }))
+      : [];
+
     const task = await Task.create({
       taskCode,
       title: trimmedTitle,
@@ -311,6 +317,7 @@ const createTask = async (req, res, next) => {
       priority: priority || 'Medium',
       status: 'Assigned',
       progress: 0,
+      subtasks: normalizedSubtasks,
       activityTimeline: [
         {
           action: 'Task Created & Assigned',
@@ -350,19 +357,24 @@ const performTaskAction = async (req, res, next) => {
     const isManager = req.user.role === 'manager';
     const isAdminOrHR = ['admin', 'hr'].includes(req.user.role);
 
+    const emp = await resolveLinkedEmployee(req.user);
+    const isAssignedEmployee = Boolean(emp && String(task.assignedTo?._id || task.assignedTo) === String(emp._id));
+    const isAssigner = String(task.assignedBy) === String(req.user._id);
+
     if (isEmployee) {
-      const emp = await resolveLinkedEmployee(req.user);
-      if (!emp || String(task.assignedTo?._id || task.assignedTo) !== String(emp._id)) {
+      if (!isAssignedEmployee) {
         return res.status(403).json({ success: false, message: 'Not authorized to act on this task' });
       }
-    } else if (isManager) {
-      const inScope = task.assignedTo
-        ? await isTargetEmployeeInManagerScope(req.user, task.assignedTo)
-        : false;
-      const isCreator = String(task.assignedBy) === String(req.user._id);
-      if (!inScope && !isCreator) {
-        return res.status(403).json({ success: false, message: 'Not authorized to manage tasks outside your department' });
-      }
+    } else if (!isAssigner && !isAssignedEmployee) {
+      return res.status(403).json({ success: false, message: 'Only the assigning manager or assigned employee can access this task' });
+    }
+
+    const employeeOnlyActions = ['start', 'hold', 'resume'];
+    if (employeeOnlyActions.includes(action) && !isAssignedEmployee) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only the assigned employee can Start, Pause (Hold), or Resume this task.',
+      });
     }
 
     const managerActions = ['resolve_blocker', 'approve', 'request_changes', 'reopen'];
@@ -433,6 +445,28 @@ const performTaskAction = async (req, res, next) => {
         task.status = 'In Progress';
         timelineAction = 'Task Resumed';
         timelineNote = note?.trim() || `Resumed at ${task.progress}%`;
+        break;
+      }
+
+      case 'toggle_subtask': {
+        const { subtaskId } = req.body;
+        if (!subtaskId) {
+          return res.status(400).json({ success: false, message: 'subtaskId is required.' });
+        }
+        const sub = task.subtasks.id(subtaskId);
+        if (!sub) {
+          return res.status(404).json({ success: false, message: 'Sub-task not found.' });
+        }
+        sub.completed = !sub.completed;
+        sub.completedAt = sub.completed ? new Date() : null;
+        sub.completedBy = sub.completed ? req.user._id : null;
+
+        const total = task.subtasks.length;
+        const done = task.subtasks.filter((s) => s.completed).length;
+        task.progress = total > 0 ? Math.round((done / total) * 100) : task.progress;
+
+        timelineAction = sub.completed ? 'Sub-Task Completed' : 'Sub-Task Reopened';
+        timelineNote = `"${sub.title}" (${done}/${total} done · ${task.progress}%)`;
         break;
       }
 

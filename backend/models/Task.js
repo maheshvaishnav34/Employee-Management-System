@@ -117,6 +117,17 @@ const TaskSchema = new mongoose.Schema(
       max: 100,
       default: 0,
     },
+    subtasks: {
+      type: [
+        {
+          title: { type: String, required: true, trim: true },
+          completed: { type: Boolean, default: false },
+          completedAt: { type: Date, default: null },
+          completedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        },
+      ],
+      default: [],
+    },
     // Blocker tracking (latest snapshot + structured history)
     blockerReason: { type: String, default: '', trim: true },
     blockerReportedAt: { type: Date },
