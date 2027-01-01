@@ -714,19 +714,21 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
 
                   {/* ── Panel Footer ── */}
                   <div style={{
-                    padding: '0.6rem 1rem',
+                    padding: '0.7rem 1rem',
                     borderTop: '1px solid var(--border-color)',
                     borderRadius: '0 0 18px 18px',
-                    background: 'linear-gradient(135deg, transparent, rgba(103,119,239,0.04))',
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
                   }}>
-                    <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <Clock size={9} />
-                      {connectionStatus === 'live' ? 'Pushed every 10s via SSE' : 'Polling every 10s'}
-                    </span>
-                    <span style={{ fontSize: '0.65rem', color: 'var(--primary-accent)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 3 }}>
-                      <ShieldCheck size={10} /> {isHRPlus ? (isManager ? 'Department Scope' : 'Organization Portal') : 'Personal Alerts'}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => { setShowDropdown(false); navigate('/dashboard'); }}
+                      style={{
+                        background: 'none', border: 'none', cursor: 'pointer',
+                        color: 'var(--primary-accent)', fontSize: '0.82rem', fontWeight: 700,
+                      }}
+                    >
+                      View All Notifications →
+                    </button>
                   </div>
                 </div>
               )}
