@@ -193,7 +193,7 @@ const Tasks = () => {
     if (!isHRPlus) return;
     try {
       const [empRes, deptRes] = await Promise.all([
-        api.get('/employees'),
+        api.get('/employees?limit=500'),
         api.get('/departments'),
       ]);
       if (empRes.success) {
