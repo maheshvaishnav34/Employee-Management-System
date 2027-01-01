@@ -487,8 +487,8 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                         <Bell size={16} color="#fff" />
                       </span>
                       <div>
-                        <div style={{ fontSize: '0.88rem', fontWeight: 700, lineHeight: 1.2 }}>
-                          {isHRPlus ? (isManager ? 'Team Notifications' : 'Notifications & Alerts') : 'My Notifications'}
+                        <div style={{ fontSize: '0.95rem', fontWeight: 700, lineHeight: 1.2 }}>
+                          Notifications
                         </div>
                         <div style={{ fontSize: '0.67rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
                           <ConnectionBadge status={connectionStatus} />
@@ -498,15 +498,27 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                         </div>
                       </div>
                     </div>
-                    {/* Refresh button */}
-                    <button onClick={handleRefresh} style={{
-                      background: 'none', border: 'none', cursor: 'pointer',
-                      color: 'var(--text-secondary)', padding: '0.35rem',
-                      borderRadius: 8, display: 'flex', alignItems: 'center',
-                      transition: 'color 0.2s',
-                    }} title="Refresh now">
-                      <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => { setOpen(false); navigate('/dashboard'); }}
+                        style={{
+                          background: 'none', border: 'none', cursor: 'pointer',
+                          color: 'var(--primary-accent)', fontSize: '0.78rem', fontWeight: 700,
+                          padding: '0.2rem 0.35rem',
+                        }}
+                      >
+                        View All →
+                      </button>
+                      <button onClick={handleRefresh} style={{
+                        background: 'none', border: 'none', cursor: 'pointer',
+                        color: 'var(--text-secondary)', padding: '0.35rem',
+                        borderRadius: 8, display: 'flex', alignItems: 'center',
+                        transition: 'color 0.2s',
+                      }} title="Refresh now">
+                        <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
+                      </button>
+                    </div>
                   </div>
 
                   {/* ── Body ── */}
