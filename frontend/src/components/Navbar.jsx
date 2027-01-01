@@ -522,44 +522,7 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                   </div>
 
                   {/* ── Body ── */}
-                  <div style={{ padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-
-                    {/* Quick Stats */}
-                    {isHRPlus ? (
-                      <div style={{ display: 'flex', gap: '0.5rem' }}>
-                        <StatCard
-                          label={isManager ? 'Dept Team' : 'Employees'} value={notif.totalEmployees}
-                          icon={Users} color="var(--primary-accent)"
-                        />
-                        <StatCard
-                          label={isManager ? 'Dept Attendance' : "Today's Attendance"} value={`${notif.attendanceRate}%`}
-                          icon={UserCheck}
-                          color={notif.attendanceRate >= 75 ? 'var(--success)' : 'var(--danger)'}
-                          alert={notif.attendanceRate < 75 && notif.attendanceRate > 0}
-                        />
-                        <StatCard
-                          label={isManager ? 'Dept Leaves' : 'Pending Leaves'} value={notif.pendingLeaves}
-                          icon={CheckSquare}
-                          color={notif.pendingLeaves > 0 ? 'var(--warning)' : 'var(--success)'}
-                          alert={notif.pendingLeaves > 3}
-                        />
-                      </div>
-                    ) : (
-                      <div style={{ display: 'flex', gap: '0.5rem' }}>
-                        <StatCard
-                          label="My Tasks" value={notif.myTaskAlerts?.length || 0}
-                          icon={CheckSquare} color="var(--primary-accent)"
-                        />
-                        <StatCard
-                          label="My Leaves" value={notif.pendingLeaves}
-                          icon={Clock} color={notif.pendingLeaves > 0 ? 'var(--warning)' : 'var(--success)'}
-                        />
-                        <StatCard
-                          label="My Corrections" value={notif.pendingCorrections || 0}
-                          icon={AlertCircle} color={notif.pendingCorrections > 0 ? 'var(--info)' : 'var(--success)'}
-                        />
-                      </div>
-                    )}
+                  <div style={{ padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
 
                     {/* Team Chat Unread Messages (All Roles) */}
                     {notif.unreadChatMessages?.length > 0 && (
