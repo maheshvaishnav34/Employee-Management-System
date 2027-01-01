@@ -463,7 +463,7 @@ const performTaskAction = async (req, res, next) => {
 
         const total = task.subtasks.length;
         const done = task.subtasks.filter((s) => s.completed).length;
-        task.progress = total > 0 ? Math.round((done / total) * 100) : task.progress;
+        task.progress = total > 0 ? Math.round((done / total) * 90) : task.progress;
 
         timelineAction = sub.completed ? 'Sub-Task Completed' : 'Sub-Task Reopened';
         timelineNote = `"${sub.title}" (${done}/${total} done · ${task.progress}%)`;
