@@ -583,7 +583,7 @@ const Navbar = ({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) => {
                               key={cr._id}
                               icon={Clock}
                               iconColor={cr.status === 'Approved' ? 'var(--success)' : cr.status === 'Rejected' ? 'var(--danger)' : 'var(--info)'}
-                              title={`${cr.employee?.firstName || ''} ${cr.employee?.lastName || ''} · ${cr.requestType || 'Correction'}`.trim()}
+                              title={[`${cr.employee?.firstName || ''} ${cr.employee?.lastName || ''}`.trim(), cr.requestType || 'Correction Request'].filter(Boolean).join(' · ')}
                               subtitle={cr.reason?.substring(0, 44) || new Date(cr.date).toLocaleDateString('en-IN')}
                               tag={cr.status?.toUpperCase() || 'PENDING'}
                               tagColor={cr.status === 'Approved' ? 'var(--success)' : cr.status === 'Rejected' ? 'var(--danger)' : 'var(--info)'}
